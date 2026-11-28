@@ -1,0 +1,16 @@
++   55.65%    55.54%  jade_cli  jade_cli              [.] jade_nav::fast::project_down                                                   ◆
++   26.66%    26.60%  jade_cli  jade_cli              [.] <jade_score::search::Searcher>::search                                         ▒
++   22.43%     0.00%  jade_cli  jade_cli              [.] <jade_score::search::Searcher>::place (inlined)                                ▒
++   16.96%    16.93%  jade_cli  jade_cli              [.] jade_solve::moves::moves::<true>                                               ▒
++   11.17%     0.00%  jade_cli  jade_cli              [.] jade_score::search::apply (inlined)                                            ▒
++    5.89%     0.00%  jade_cli  jade_cli              [.] jade_solve::rules::pruned (inlined)                                            ▒
++    5.44%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board>::has_imbalanced_split (inlined)                      ▒
++    5.19%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board>::clearshift_with_count (inlined)                     ▒
++    4.68%     0.00%  jade_cli  jade_cli              [.] <jade_nav::buffer::MovesIter as core::iter::traits::iterator::Iterator>::next (▒
++    3.83%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::T}, true> (inlined)       ▒
++    3.63%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::shifts (inlined)                                               ▒
++    2.54%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::L}, true> (inlined)       ▒
++    2.40%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board as core::ops::bit::BitOrAssign>::bitor_assign (inlined▒
++    2.35%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::I}, true> (inlined)       ▒
++    2.34%     0.00%  jade_cli  jade_cli              [.] <u64>::count_ones (inlined)                                                    ▒
++    2.02%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::Z}, true> (inlined)       

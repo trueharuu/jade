@@ -2,6 +2,8 @@
 
 use std::cmp::Reverse;
 
+use rustc_hash::FxHashMap;
+
 use jade_core::board::Board;
 use jade_core::list::List;
 use jade_core::piece::Piece;
@@ -66,6 +68,8 @@ struct Searcher<'a> {
     events: List<Event, CAP>,
     /// One reusable candidate buffer per ply. Avoids an allocation per node.
     pool: Vec<Vec<Candidate>>,
+    /// Dominance memo: best accumulated score seen for a state.
+    memo: FxHashMap<u64, u32>,
 }
 
 /// Runs the search from a board that is already `clearshift`ed.
@@ -77,6 +81,7 @@ pub(super) fn run(board: Board, queue: &[Piece], opts: Options) -> Option<BestRe
         path: List::new(),
         events: List::new(),
         pool: Vec::new(),
+        memo: FxHashMap::default(),
     };
     searcher.search(Node {
         board,
@@ -116,6 +121,22 @@ impl Searcher<'_> {
             }
             return;
         }
+
+        // Dominance memo. A state reached again with no greater accumulated
+        // score cannot improve the result, because future score depends only on
+        // the state, not on the accumulated score.
+        let combo = node.score.combo.unwrap_or(15);
+        let key = node.board.0
+            | ((node.hold.map_or(0, |p| p as u64 + 1)) << 40)
+            | ((node.depth as u64) << 44)
+            | ((u64::from(node.score.b2b)) << 48)
+            | ((combo as u64) << 49);
+        if let Some(&prev) = self.memo.get(&key) {
+            if node.acc <= prev {
+                return;
+            }
+        }
+        self.memo.insert(key, node.acc);
 
         let mut placed = false;
         for take in self.takes(&node).into_iter().flatten() {

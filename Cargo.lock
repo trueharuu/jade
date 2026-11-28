@@ -220,6 +220,7 @@ version = "0.1.0"
 dependencies = [
  "jade_core",
  "jade_solve",
+ "rustc-hash",
 ]
 
 [[package]]

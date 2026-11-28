@@ -166,33 +166,69 @@ const PROJECT_DOWN_TABLE: [[u8; 64]; 64] = {
     table
 };
 
+/// Maps a 10-bit row into column-major form for row 0: bit `c` of the row
+/// becomes bit `6 * c`.
+const TRANSPOSE0: [u64; 1024] = {
+    let mut table = [0u64; 1024];
+    let mut row = 0usize;
+    while row < 1024 {
+        let mut c = 0usize;
+        while c < 10 {
+            if row & (1 << c) != 0 {
+                table[row] |= 1u64 << (6 * c);
+            }
+            c += 1;
+        }
+        row += 1;
+    }
+    table
+};
+
+/// Scatters a 6-bit column mask back into the row-major board: bit `r` of the
+/// value becomes bit `r * 10 + c`.
+const SCATTER: [[u64; 64]; 10] = {
+    let mut table = [[0u64; 64]; 10];
+    let mut c = 0usize;
+    while c < 10 {
+        let mut v = 0usize;
+        while v < 64 {
+            let mut r = 0usize;
+            while r < 6 {
+                if v & (1 << r) != 0 {
+                    table[c][v] |= 1u64 << (r * 10 + c);
+                }
+                r += 1;
+            }
+            v += 1;
+        }
+        c += 1;
+    }
+    table
+};
+
 #[inline]
 const fn project_down(sources: Board, landable: Board) -> Board {
-    let mut result = 0u64;
-    let mut x = 0usize;
-    while x < 10 {
-        let mut src_col = 0u8;
-        let mut land_col = 0u8;
-        let mut y = 0usize;
-        while y < 6 {
-            if sources.0 & (1u64 << (y * 10 + x)) != 0 {
-                src_col |= 1u8 << y;
-            }
-            if landable.0 & (1u64 << (y * 10 + x)) != 0 {
-                land_col |= 1u8 << y;
-            }
-            y += 1;
-        }
+    // Transpose both boards into column-major form: column `c` occupies bits
+    // `6 * c .. 6 * c + 6`.
+    let mut src_cm = 0u64;
+    let mut land_cm = 0u64;
+    let mut r = 0usize;
+    while r < 6 {
+        let src_row = ((sources.0 >> (r * 10)) & 0x3FF) as usize;
+        let land_row = ((landable.0 >> (r * 10)) & 0x3FF) as usize;
+        src_cm |= TRANSPOSE0[src_row] << r;
+        land_cm |= TRANSPOSE0[land_row] << r;
+        r += 1;
+    }
 
-        let target = PROJECT_DOWN_TABLE[src_col as usize][land_col as usize];
-        let mut t = 0usize;
-        while t < 6 {
-            if target & (1u8 << t) != 0 {
-                result |= 1u64 << (t * 10 + x);
-            }
-            t += 1;
-        }
-        x += 1;
+    let mut result = 0u64;
+    let mut c = 0usize;
+    while c < 10 {
+        let src_col = ((src_cm >> (6 * c)) & 0x3F) as usize;
+        let land_col = ((land_cm >> (6 * c)) & 0x3F) as usize;
+        let target = PROJECT_DOWN_TABLE[src_col][land_col] as usize;
+        result |= SCATTER[c][target];
+        c += 1;
     }
     Board(result)
 }

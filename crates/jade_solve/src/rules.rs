@@ -13,6 +13,22 @@ pub const PC_4: Board = Board::lines(4);
 /// The goal board for a two-line clear.
 pub const PC_2: Board = Board::lines(2);
 
+#[cfg(feature = "six-line")]
+/// The goal board for a six-line perfect clear.
+pub const PC_6: Board = Board::lines(6);
+
+/// The full goal board for this build.
+#[cfg(feature = "six-line")]
+pub const PC_FULL: Board = Board::lines(6);
+#[cfg(not(feature = "six-line"))]
+pub const PC_FULL: Board = Board::lines(4);
+
+/// Cell count of the full goal board.
+#[cfg(feature = "six-line")]
+pub const PC_FULL_CELLS: u32 = 60;
+#[cfg(not(feature = "six-line"))]
+pub const PC_FULL_CELLS: u32 = 40;
+
 /// `Node::hold` transmutes `value - 1` to `Piece`. This is valid only for a
 /// one-byte enum with discriminants 0..=6.
 const _: () = {
@@ -66,7 +82,7 @@ pub const fn outside_playfield(board: Board) -> bool {
 #[inline(always)]
 #[must_use]
 pub const fn pieces_to_goal(cells: u32) -> usize {
-    ((40 - cells) / 4) as usize
+    ((PC_FULL_CELLS - cells) / 4) as usize
 }
 
 /// Returns whether placing `piece` on `board` reaches `goal`.
@@ -88,4 +104,22 @@ pub fn completes_goal(board: Board, piece: Piece, goal: Board) -> bool {
             n.clearshift() == goal
         })
     }
+}
+
+/// Returns whether `board` is a recognized perfect-clear state.
+pub fn is_pc_state(board: Board) -> bool {
+    #[cfg(feature = "six-line")]
+    {
+        board == PC_2 || board == PC_4
+    }
+    #[cfg(not(feature = "six-line"))]
+    {
+        board == PC_2
+    }
+}
+
+/// Returns whether `board` is the terminating goal for this build.
+#[must_use]
+pub fn is_terminal_goal(board: Board) -> bool {
+    board == PC_FULL
 }

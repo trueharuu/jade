@@ -14,6 +14,41 @@ use crate::op::t_corners;
 use crate::op::usable_map;
 use crate::unroll;
 
+macro_rules! unroll_kick {
+    ($n:ident, $body:block) => {{
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 0;
+            if $n < 6 $body
+        }
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 1;
+            if $n < 6 $body
+        }
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 2;
+            if $n < 6 $body
+        }
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 3;
+            if $n < 6 $body
+        }
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 4;
+            if $n < 6 $body
+        }
+        {
+            #[allow(non_upper_case_globals)]
+            const $n: usize = 5;
+            if $n < 6 $body
+        }
+    }};
+}
+
 /// Generate moves.
 #[inline]
 #[must_use]
@@ -157,6 +192,24 @@ fn shifts(
     }
 }
 
+/// Returns the number of kicks in one lane.
+const fn kick_count<const P: Piece, const R: usize, const T: usize>() -> usize {
+    match P {
+        Piece::I => KICKS_I[R][T].1,
+        _ => KICKS_TJLSZ[R][T].1,
+    }
+}
+
+/// Returns one kick offset as `(dx, dy)`.
+const fn kick_offset<const P: Piece, const R: usize, const T: usize, const N: usize>() -> (i32, i32)
+{
+    let lane = match P {
+        Piece::I => KICKS_I[R][T],
+        _ => KICKS_TJLSZ[R][T],
+    };
+    (lane.0[N].0 as i32, lane.0[N].1 as i32)
+}
+
 #[inline]
 fn kick_seq<const P: Piece, const R: usize, const SPINS: bool>(
     search: &mut [Board; Rotation::NB],
@@ -168,51 +221,44 @@ fn kick_seq<const P: Piece, const R: usize, const SPINS: bool>(
     mini_spin: &mut [Board; Rotation::NB],
     full_spin: &mut [Board; Rotation::NB],
 ) {
-    let kt = match P {
-        Piece::I => &KICKS_I,
-        _ => &KICKS_TJLSZ,
-    };
-
     let is_t = matches!(P, Piece::T);
 
     unroll!(t, P.search_size(), {
-        let lane = kt[R][t];
         let mut temp = search[R];
         let mut result = Board::empty();
 
-        let mut n = 0usize;
-        while n < lane.1 {
-            let kx = i32::from(lane.0[n].0);
-            let ky = i32::from(lane.0[n].1);
+        unroll_kick!(n, {
+            if n < kick_count::<P, R, t>() {
+                let (kx, ky) = kick_offset::<P, R, t, n>();
 
-            let arrivals = temp.shifted(kx, ky) & fit[t];
+                let arrivals = temp.shifted(kx, ky) & fit[t];
 
-            // Label spin arrivals (T only), for all first-valid arrivals,
-            // regardless of whether the cell is new to `unsearched`.
-            if is_t && SPINS {
-                if let Some((c3, cf)) = tc {
-                    let spins = arrivals & *c3;
-                    if n >= 4 {
-                        full_spin[t] |= spins;
-                    } else {
-                        let front = spins & cf[t];
-                        let back = spins & !cf[t];
-                        full_spin[t] |= front;
-                        mini_spin[t] |= back;
+                // Label spin arrivals (T only), for all first-valid arrivals,
+                // regardless of whether the cell is new to `unsearched`.
+                if is_t && SPINS {
+                    if let Some((c3, cf)) = tc {
+                        let spins = arrivals & *c3;
+                        if matches!(n, 4 | 5) {
+                            full_spin[t] |= spins;
+                        } else {
+                            let front = spins & cf[t];
+                            let back = spins & !cf[t];
+                            full_spin[t] |= front;
+                            mini_spin[t] |= back;
+                        }
+                        // Rotations that do not satisfy 3 corners carry no
+                        // spin.
+                        let no_spin_arrivals = arrivals & !*c3;
+                        none_spin[t] |= no_spin_arrivals;
                     }
-                    // Rotations that do not satisfy 3 corners carry no spin.
-                    let no_spin_arrivals = arrivals & !*c3;
-                    none_spin[t] |= no_spin_arrivals;
+                } else {
+                    none_spin[t] |= arrivals;
                 }
-            } else {
-                none_spin[t] |= arrivals;
+
+                result |= arrivals;
+                temp &= !fit[t].shifted(-kx, -ky);
             }
-
-            result |= arrivals;
-            temp &= !fit[t].shifted(-kx, -ky);
-
-            n += 1;
-        }
+        });
 
         let result = result & unsearched[t];
 

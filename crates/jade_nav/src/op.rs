@@ -9,11 +9,39 @@ use jade_core::header::MASK;
 use jade_core::header::PLAY_LINES;
 use jade_core::header::WIDTH;
 use jade_core::header::col_mask;
+use jade_core::header::dx_mask;
+use jade_core::header::rows_below;
 use jade_core::piece::Piece;
 use jade_core::placement::Move;
 use jade_core::rot_idx;
 use jade_core::rotation::Rotation;
 use jade_core::spin::Spin;
+
+/// Static origin bounds for the three non-origin cells of each rotation.
+const VALID: [[u64; Rotation::NB]; Piece::NB] = {
+    let mut out = [[0u64; Rotation::NB]; Piece::NB];
+    let mut p = 0usize;
+    while p < Piece::NB {
+        let mut r = 0usize;
+        while r < Rotation::NB {
+            let mut valid = MASK;
+            let mut i = 0usize;
+            while i < 3 {
+                let cx = CELLS[p][r][i].0 as i32;
+                let cy = CELLS[p][r][i].1 as i32;
+                valid &= dx_mask(-cx);
+                if cy <= 0 {
+                    valid &= MASK & !rows_below(-cy);
+                }
+                i += 1;
+            }
+            out[p][r] = valid;
+            r += 1;
+        }
+        p += 1;
+    }
+    out
+};
 
 /// Check placement.
 #[inline]
@@ -68,22 +96,36 @@ pub fn usable_rot<const P: Piece, const R: Rotation>(b: &Board, nb: &Board) -> B
         & usable_cell::<P, R, 2>(b, nb)
 }
 
+/// Computes one usable map with a static origin mask and three blocker shifts.
+#[inline]
+fn usable_rot_fast<const P: Piece, const R: Rotation>(b: Board) -> Board {
+    let mut blocked = b;
+    let mut i = 0usize;
+    while i < 3 {
+        let cx = i32::from(CELLS[P as usize][R as usize][i].0);
+        let cy = i32::from(CELLS[P as usize][R as usize][i].1);
+        blocked |= b.shifted(-cx, -cy);
+        i += 1;
+    }
+
+    Board(VALID[P as usize][R as usize]) & !blocked
+}
+
 /// Builds usable-position maps for every canonical rotation of `P`.
 /// Usable map.
 #[inline]
 #[must_use]
 pub fn usable_map<const P: Piece>(b: &Board) -> [Board; Rotation::NB] {
-    let negated = !*b;
     let mut usable = [Board::empty(); Rotation::NB];
-    usable[0] = usable_rot::<P, { Rotation::North }>(b, &negated);
+    usable[0] = usable_rot_fast::<P, { Rotation::North }>(*b);
 
     if P.group2() || P.group4() {
-        usable[1] = usable_rot::<P, { Rotation::East }>(b, &negated);
+        usable[1] = usable_rot_fast::<P, { Rotation::East }>(*b);
     }
 
     if P.group4() {
-        usable[2] = usable_rot::<P, { Rotation::South }>(b, &negated);
-        usable[3] = usable_rot::<P, { Rotation::West }>(b, &negated);
+        usable[2] = usable_rot_fast::<P, { Rotation::South }>(*b);
+        usable[3] = usable_rot_fast::<P, { Rotation::West }>(*b);
     }
 
     usable

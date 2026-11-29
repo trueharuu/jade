@@ -95,14 +95,9 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     let mut moves = Moves::empty(P);
     unroll!(r, cs, {
         let reached = !unsearched[r] & fit[r];
-        let landed_mask = landed[r] & Board(LANDED_OK[P as usize][r]);
-        let landed_cells = reached & landed_mask;
-        // Spin is kept only when the placement is already on support. A piece
-        // that has to fall to land loses its spin and counts as `None`.
-        let floating = reached & !landed[r];
-        let dropped_none = project_down(floating, landed[r]) & Board(LANDED_OK[P as usize][r]);
+        let landed_cells = reached & landed[r] & Board(LANDED_OK[P as usize][r]);
 
-        moves.none[r] = (landed_cells & none_spin[r]) | dropped_none;
+        moves.none[r] = landed_cells & none_spin[r];
         if is_t && SPINS {
             moves.mini[r] = landed_cells & mini_spin[r];
             moves.full[r] = landed_cells & full_spin[r];
@@ -133,104 +128,6 @@ fn shifts(
         search[r] |= temp;
         unsearched[r] &= !temp;
     }
-}
-
-/// Precomputed projection for one column: for each source row mask and
-/// landable row mask, the set of landable rows that a source bit drops to.
-const PROJECT_DOWN_TABLE: [[u8; 64]; 64] = {
-    let mut table = [[0u8; 64]; 64];
-    let mut src = 0usize;
-    while src < 64 {
-        let mut land = 0usize;
-        while land < 64 {
-            let mut result = 0u8;
-            let mut yy = 0usize;
-            while yy < 6 {
-                if src & (1usize << yy) != 0 {
-                    let mut t = yy as i32;
-                    while t >= 0 {
-                        if land & (1usize << t) != 0 {
-                            result |= 1u8 << t;
-                            break;
-                        }
-                        t -= 1;
-                    }
-                }
-                yy += 1;
-            }
-            table[src][land] = result;
-            land += 1;
-        }
-        src += 1;
-    }
-    table
-};
-
-/// Maps a 10-bit row into column-major form for row 0: bit `c` of the row
-/// becomes bit `6 * c`.
-const TRANSPOSE0: [u64; 1024] = {
-    let mut table = [0u64; 1024];
-    let mut row = 0usize;
-    while row < 1024 {
-        let mut c = 0usize;
-        while c < 10 {
-            if row & (1 << c) != 0 {
-                table[row] |= 1u64 << (6 * c);
-            }
-            c += 1;
-        }
-        row += 1;
-    }
-    table
-};
-
-/// Scatters a 6-bit column mask back into the row-major board: bit `r` of the
-/// value becomes bit `r * 10 + c`.
-const SCATTER: [[u64; 64]; 10] = {
-    let mut table = [[0u64; 64]; 10];
-    let mut c = 0usize;
-    while c < 10 {
-        let mut v = 0usize;
-        while v < 64 {
-            let mut r = 0usize;
-            while r < 6 {
-                if v & (1 << r) != 0 {
-                    table[c][v] |= 1u64 << (r * 10 + c);
-                }
-                r += 1;
-            }
-            v += 1;
-        }
-        c += 1;
-    }
-    table
-};
-
-#[inline]
-const fn project_down(sources: Board, landable: Board) -> Board {
-    // Transpose both boards into column-major form: column `c` occupies bits
-    // `6 * c .. 6 * c + 6`.
-    let mut src_cm = 0u64;
-    let mut land_cm = 0u64;
-    let mut r = 0usize;
-    while r < 6 {
-        let src_row = ((sources.0 >> (r * 10)) & 0x3FF) as usize;
-        let land_row = ((landable.0 >> (r * 10)) & 0x3FF) as usize;
-        src_cm |= TRANSPOSE0[src_row] << r;
-        land_cm |= TRANSPOSE0[land_row] << r;
-        r += 1;
-    }
-
-    let mut result = 0u64;
-    let mut c = 0usize;
-    while c < 10 {
-        let src_col = ((src_cm >> (6 * c)) & 0x3F) as usize;
-        let land_col = ((land_cm >> (6 * c)) & 0x3F) as usize;
-        let target = PROJECT_DOWN_TABLE[src_col][land_col] as usize;
-        result |= SCATTER[c][target];
-        c += 1;
-    }
-    Board(result)
 }
 
 #[inline]

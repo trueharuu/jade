@@ -1,16 +1,64 @@
-+   55.65%    55.54%  jade_cli  jade_cli              [.] jade_nav::fast::project_down                                                   ◆
-+   26.66%    26.60%  jade_cli  jade_cli              [.] <jade_score::search::Searcher>::search                                         ▒
-+   22.43%     0.00%  jade_cli  jade_cli              [.] <jade_score::search::Searcher>::place (inlined)                                ▒
-+   16.96%    16.93%  jade_cli  jade_cli              [.] jade_solve::moves::moves::<true>                                               ▒
-+   11.17%     0.00%  jade_cli  jade_cli              [.] jade_score::search::apply (inlined)                                            ▒
-+    5.89%     0.00%  jade_cli  jade_cli              [.] jade_solve::rules::pruned (inlined)                                            ▒
-+    5.44%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board>::has_imbalanced_split (inlined)                      ▒
-+    5.19%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board>::clearshift_with_count (inlined)                     ▒
-+    4.68%     0.00%  jade_cli  jade_cli              [.] <jade_nav::buffer::MovesIter as core::iter::traits::iterator::Iterator>::next (▒
-+    3.83%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::T}, true> (inlined)       ▒
-+    3.63%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::shifts (inlined)                                               ▒
-+    2.54%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::L}, true> (inlined)       ▒
-+    2.40%     0.00%  jade_cli  jade_cli              [.] <jade_core::board::Board as core::ops::bit::BitOrAssign>::bitor_assign (inlined▒
-+    2.35%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::I}, true> (inlined)       ▒
-+    2.34%     0.00%  jade_cli  jade_cli              [.] <u64>::count_ones (inlined)                                                    ▒
-+    2.02%     0.00%  jade_cli  jade_cli              [.] jade_nav::fast::generate::<{jade_core::piece::Piece::Z}, true> (inlined)       
+I think the most important parts are `jade_score` and `jade_oqb`, here are my benchmarks for various tasks:
+
+1. Determining if a solution exists on a single queue (Legs, `TJSIOSZ`)
+```zsh
+time ./target/release/jade_cli solve -f v115@9gC8GeC8GeD8FeF8NeAgH -p TJSIOSZ
+0.00s user 0.01s system 84% cpu 0.010 total
+```
+
+2. Same thing but for a full 11p queue
+```zsh
+time ./target/release/jade_cli solve -p IOSZTJLJSOZ
+0.01s user 0.01s system 89% cpu 0.015 total
+```
+
+3. Getting percentage of a setup
+```zsh
+time ./target/release/jade_cli percent -f v115@9gD8FeC8GeE8EeD8PeAgH -p '[TLO]!*p4'          
+4998/5040 (99.17%)
+0.07s user 0.01s system 98% cpu 0.073 total
+```
+
+4. Finding the highest-scoring path for a single queue (Jaws, `OJTILSZ`)
+```zsh
+time ./target/release/jade_cli scoring -f v115@9gD8FeC8GeE8EeD8PeAgH -p OJTILSZ
+3950
+v115@9gD8FeC8GeE8EeD8PezLYBAQAAAAvhEGtQBARAAAAdrQDAUNlAAxsQBAQAAAACnQBARAAAAXtQIAygeRASY03B
+0, 1, TS0, 0, 1, 2+1 PC
+0.00s user 0.00s system 91% cpu 0.007 total
+```
+
+5. Getting average score of a 4-piece setup (Alt-Jaws) with and without `partial`
+```zsh
+time ./target/release/jade_cli score -f v115@9gD8FeC8GeE8EeD8PeAgH -p '[TLO]!*p4'
+# table omitted
+4158.075396825397 (4998/5040)
+7.10s user 0.03s system 383% cpu 1.859 total
+```
+```zsh
+time ./target/release/jade_cli score -f v115@9gD8FeC8GeE8EeD8PeAgH -p '[TLO]!*p4' --partial
+# table omitted
+4165.992063492064 (4998/5040)
+6.34s user 0.02s system 384% cpu 1.655 total
+```
+
+6. Optimal scoring tree for a 2-piece setup
+```zsh
+time ./target/release/jade_cli tree -f v115@IhA8HeD8FeC8QeAgH -p TIJLOSZ -b T
+v115@IhA8HeD8FeC8QepIJ  42      195300
+# rest of tree omitted
+2.28s user 0.02s system 374% cpu 0.614 total
+```
+
+7. Optimal scoring tree from 0p (TSZ 7th)
+```zsh
+time ./target/release/jade_cli tree -p TSZIJLO -b TSZ
+v115@vhAXMJ     252     1152300
+# rest of tree omitted
+4207.71s user 19.84s system 385% cpu 18:16.40 total
+```
+
+8. Sample `perft` run
+```zsh
+perft(TIJLOSZ) = 999294 in 942.704065ms (1.06M nodes/s)
+```

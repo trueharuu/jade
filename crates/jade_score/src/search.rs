@@ -104,10 +104,9 @@ pub(super) fn run(board: Board, queue: &[Piece], opts: Options) -> Option<BestRe
 
 impl Searcher<'_> {
     fn search(&mut self, node: Node) {
-        let two_l = self.opts.two_l;
         let saves = self.opts.saves;
 
-        if is_goal_board(node.board, two_l)
+        if is_goal_board(node.board)
             && save_ok(saves, node.hold, self.queue.get(node.depth).copied())
         {
             self.record(node.acc);
@@ -212,17 +211,16 @@ impl Searcher<'_> {
             hold_after,
             depth_after,
         } = take;
-        let two_l = self.opts.two_l;
         let saves = self.opts.saves;
         let cells_after = cells + CELLS_PER_PIECE;
 
         let save = save_ok(saves, hold_after, self.queue.get(depth_after).copied());
-        let k = pieces_to_goal(cells_after, two_l);
+        let k = pieces_to_goal(cells_after);
         let extra = usize::from(!saves.is_empty() && hold_after.is_none());
         let in_hold = usize::from(hold_after.is_some());
         let can_continue = self.queue.len().saturating_sub(depth_after) + in_hold >= k + extra;
         let goal_possible =
-            save && (cells_after == PC_CELLS || (two_l && cells_after == PC_2_CELLS));
+            save && (cells_after == PC_CELLS || cells_after == PC_2_CELLS);
 
         if !can_continue && !goal_possible {
             return false;
@@ -240,7 +238,7 @@ impl Searcher<'_> {
             let Some((next, lines)) = apply(node.board, m) else {
                 continue;
             };
-            let pc = is_goal_board(next, two_l) && save;
+            let pc = is_goal_board(next) && save;
             if !(can_continue || pc) {
                 continue;
             }
@@ -296,6 +294,6 @@ fn apply(board: Board, m: Move) -> Option<(Board, u32)> {
 }
 
 #[inline]
-fn is_goal_board(board: Board, two_l: bool) -> bool {
-    board == PC_4 || (two_l && board == PC_2)
+fn is_goal_board(board: Board) -> bool {
+    board == PC_4 || board == PC_2
 }

@@ -30,7 +30,7 @@ struct Target {
 /// produce. Orders share prefixes, and a prefix is solved once. Queues are cut
 /// to the first `k + 1` pieces, because later pieces cannot matter.
 #[must_use]
-pub fn percent<I, Q>(board: Board, queues: I, two_l: bool, saves: Saves, hold: bool) -> (u64, u64)
+pub fn percent<I, Q>(board: Board, queues: I, saves: Saves, hold: bool) -> (u64, u64)
 where
     I: IntoIterator<Item = Q>,
     Q: AsRef<[Piece]>,
@@ -47,7 +47,7 @@ where
                 winners: Vec::new(),
             });
         }
-        if two_l && cells <= 20 {
+        if cells <= 20 {
             targets.push(Target {
                 goal: PC_2,
                 k: ((20 - cells) / 4) as usize,

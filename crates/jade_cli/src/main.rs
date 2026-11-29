@@ -64,10 +64,6 @@ pub enum Command {
         /// field.
         #[arg(short, long)]
         field: Option<String>,
-        /// Count a two-line (`PC_2`) field as success instead of the full
-        /// field.
-        #[arg(long = "2l")]
-        two_l: bool,
         /// Pieces allowed as the final hold.
         #[arg(short, long, default_value_t = Saves::empty())]
         save: Saves,
@@ -87,10 +83,6 @@ pub enum Command {
         /// field.
         #[arg(short, long)]
         field: Option<String>,
-        /// Count a two-line (`PC_2`) field as success instead of the full
-        /// field.
-        #[arg(long = "2l")]
-        two_l: bool,
         /// Pieces allowed as the final hold.
         #[arg(short, long, default_value_t = Saves::empty())]
         save: Saves,
@@ -219,9 +211,6 @@ pub enum Command {
         /// Starting field.
         #[arg(short, long)]
         field: Option<String>,
-        /// Count a two-line field as success.
-        #[arg(long = "2l")]
-        two_l: bool,
         /// Enable partial scoring for suffixes that do not perfect clear.
         #[arg(long)]
         partial: bool,
@@ -360,7 +349,6 @@ pub fn main() {
         Command::Solve {
             pattern,
             field,
-            two_l,
             save,
             hold,
         } => {
@@ -374,7 +362,7 @@ pub fn main() {
             }
 
             let queue = &queues.first().unwrap();
-            if solve::reachable(board, queue, two_l, save, *hold) {
+            if solve::reachable(board, queue, save, *hold) {
                 std::process::exit(0);
             }
             std::process::exit(1);
@@ -383,13 +371,12 @@ pub fn main() {
         Command::Percent {
             pattern,
             field,
-            two_l,
             save,
             hold,
         } => {
             let board = parse_board(field.as_deref());
             let queues = pattern.expand();
-            let (n, d) = percent(board, queues, two_l, save, *hold);
+            let (n, d) = percent(board, queues, save, *hold);
             let p = n as f64 / d as f64;
             let mp = minimum_precision(d) - 2;
             println!("{n}/{d} ({:.mp$}%)", p * 100.0);
@@ -513,7 +500,7 @@ pub fn main() {
                 let queues = pattern.expand();
                 let mut save = Saves::empty();
                 save.add(piece);
-                let (n, d) = percent(board, queues, false, save, true);
+                let (n, d) = percent(board, queues, save, true);
                 let p = n as f64 / d as f64;
                 let mp = minimum_precision(d) - 2;
                 println!("{piece}: {n}/{d} ({:.mp$}%)", p * 100.0);
@@ -535,7 +522,7 @@ pub fn main() {
             let results: Vec<_> = queues
                 .par_iter()
                 .map(|queue| {
-                    let mut opts = Options::new(false, save, *hold);
+                    let mut opts = Options::new(save, *hold);
                     opts.partial = partial;
                     opts.best(board, queue.as_slice())
                 })
@@ -595,7 +582,7 @@ pub fn main() {
         } => {
             let board = parse_board(field.as_deref());
 
-            if let Some(res) = Options::new(false, save, *hold).best(board, queue.as_slice()) {
+            if let Some(res) = Options::new(save, *hold).best(board, queue.as_slice()) {
                 let mut b = board;
                 let mut f = Fumen::default();
                 let mut cleared = 0i32;
@@ -654,7 +641,6 @@ pub fn main() {
             pattern: queue,
             bag,
             field,
-            two_l,
             partial,
         } => {
             let field = parse_board(field.as_deref());
@@ -666,7 +652,7 @@ pub fn main() {
                 queue.pop_front();
                 Some(h)
             };
-            let tree = jade_oqb::oqb(field, queue, bag, two_l, hold, partial);
+            let tree = jade_oqb::oqb(field, queue, bag, hold, partial);
             println!("{}", tree.to_indented_string(field));
         }
     }

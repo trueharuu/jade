@@ -287,7 +287,7 @@ impl Prepared {
             n_hot += 1;
             tested += 1;
             let key = &self.keys[u as usize];
-            if !reachable(board, &key.pieces, false, self.saves, self.hold) {
+            if !reachable(board, &key.pieces, self.saves, self.hold) {
                 fails += key.weight;
                 if fails > budget {
                     return None;
@@ -306,7 +306,7 @@ impl Prepared {
             }
             tested += 1;
             let key = &self.keys[u as usize];
-            if !reachable(board, &key.pieces, false, self.saves, self.hold) {
+            if !reachable(board, &key.pieces, self.saves, self.hold) {
                 fails += key.weight;
                 self.add_hot(u);
                 if fails > budget {

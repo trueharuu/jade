@@ -30,7 +30,6 @@ pub use crate::rules::PC_4;
 /// Fixed data of one `reachable` call.
 struct Ctx<'a> {
     queue: &'a [Piece],
-    two_l: bool,
     saves: Saves,
     hold: bool,
     /// Generation of this call, shifted into the upper 16 bits.
@@ -95,7 +94,6 @@ impl Solver {
         &mut self,
         board: Board,
         queue: &[Piece],
-        two_l: bool,
         saves: Saves,
         hold: bool,
     ) -> bool {
@@ -113,7 +111,7 @@ impl Solver {
         }
 
         let root = Node::new(board, None, 0);
-        if root.is_goal(two_l, saves, queue.first().copied()) {
+        if root.is_goal(saves, queue.first().copied()) {
             return true;
         }
         if cells >= 40 || root.pruned() {
@@ -122,7 +120,7 @@ impl Solver {
 
         // Count bound. Hold is empty at the root, so a non-empty `saves` needs
         // one extra piece as the leftover.
-        let k = pieces_to_goal(cells, two_l);
+        let k = pieces_to_goal(cells);
         if queue.len() < k + usize::from(!saves.is_empty()) {
             return false;
         }
@@ -136,14 +134,13 @@ impl Solver {
                         .get(((target - cells) / 4) as usize)
                         .is_some_and(|&p| saves.has(p))
             };
-            if !(target_ok(40) || (two_l && target_ok(20))) {
+            if !target_ok(40) {
                 return false;
             }
         }
 
         let ctx = Ctx {
             queue,
-            two_l,
             saves,
             hold,
             stamp: self.next_stamp(),
@@ -221,8 +218,7 @@ impl Solver {
 
         // All children share these values. They are checked before `moves`,
         // which is the main cost.
-        let goal20 = ctx.two_l && cells == 20 && save_ok(ctx.saves, hold, active);
-        let k = pieces_to_goal(cells, ctx.two_l);
+        let k = pieces_to_goal(cells);
         // With empty hold and a save set, one more piece must remain as
         // leftover.
         let extra = usize::from(!ctx.saves.is_empty() && hold.is_none());
@@ -231,7 +227,7 @@ impl Solver {
         // that need every queue piece and use hold.
         let in_hold = usize::from(hold.is_some());
         let can_continue = ctx.queue.len() - depth + in_hold >= k + extra;
-        if !can_continue && !goal20 {
+        if !can_continue {
             return false;
         }
 
@@ -240,9 +236,6 @@ impl Solver {
             next |= m.mask();
             next = next.clearshift();
 
-            if goal20 && next == PC_2 {
-                return true;
-            }
             if !can_continue {
                 continue;
             }
@@ -293,8 +286,8 @@ thread_local! {
 ///
 /// This uses a thread-local [`Solver`]. Own a `Solver` to avoid the lookup.
 #[must_use]
-pub fn reachable(board: Board, queue: &[Piece], two_l: bool, saves: Saves, hold: bool) -> bool {
-    SOLVER.with_borrow_mut(|s| s.reachable(board, queue, two_l, saves, hold))
+pub fn reachable(board: Board, queue: &[Piece], saves: Saves, hold: bool) -> bool {
+    SOLVER.with_borrow_mut(|s| s.reachable(board, queue, saves, hold))
 }
 
 /// A thin wrapper that stores a `Board`, an optional hold `Piece`, and the
@@ -351,13 +344,8 @@ impl Node {
     /// Returns whether the board is `PC_2` or `PC_4` as `two_l` requires, and
     /// the leftover satisfies `save`.
     #[must_use]
-    pub fn is_goal(&self, two_l: bool, save: Saves, active: Option<Piece>) -> bool {
+    pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
         let board = self.board();
-        let is_pc = if two_l {
-            board == PC_2 || board == PC_4
-        } else {
-            board == PC_4
-        };
-        is_pc && save_ok(save, self.hold(), active)
+        (board == PC_2 || board == PC_4) && save_ok(save, self.hold(), active)
     }
 }

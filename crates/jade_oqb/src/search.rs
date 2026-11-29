@@ -39,7 +39,6 @@ struct RootJob {
 
 #[derive(Clone)]
 struct SearchContext {
-    two_l: bool,
     saves: Saves,
     hold_enabled: bool,
     partial: bool,
@@ -61,7 +60,6 @@ impl DecisionSearch {
     /// New search.
     #[must_use]
     pub const fn new(
-        two_l: bool,
         saves: Saves,
         hold_enabled: bool,
         partial: bool,
@@ -69,7 +67,6 @@ impl DecisionSearch {
     ) -> Self {
         Self {
             context: SearchContext {
-                two_l,
                 saves,
                 hold_enabled,
                 partial,
@@ -121,13 +118,13 @@ impl SearchContext {
     ) -> Option<Decision> {
         let enough = {
             let cells = field.popcount();
-            let k = pieces_to_goal(cells, self.two_l);
+            let k = pieces_to_goal(cells);
             let need = k + usize::from(self.hold_enabled);
             queue.len() >= need
         };
         if depth >= cutoffs.len().saturating_sub(1) || enough {
             let opts = jade_score::Options {
-                two_l: self.two_l,
+                
                 saves: self.saves,
                 hold_enabled: self.hold_enabled,
                 initial_hold: hold,
@@ -203,7 +200,7 @@ impl SearchContext {
                 continue;
             }
             let bound =
-                bag.count() as u64 * child_leaves * max_leaf_score(next.popcount(), self.two_l);
+                bag.count() as u64 * child_leaves * max_leaf_score(next.popcount());
             if bound <= best.cost() {
                 continue;
             }
@@ -241,7 +238,7 @@ impl SearchContext {
                     }
                     let bound = bag.count() as u64
                         * child_leaves
-                        * max_leaf_score(next.popcount(), self.two_l);
+                        * max_leaf_score(next.popcount());
                     if bound <= best.cost() {
                         continue;
                     }
@@ -364,7 +361,7 @@ impl SearchContext {
         let pieces: SmallVec<[Piece; 7]> = pieces.as_slice().iter().copied().collect();
 
         let cells = next_field.popcount();
-        let k = pieces_to_goal(cells, self.two_l);
+        let k = pieces_to_goal(cells);
         let need = k + usize::from(self.hold_enabled);
         let last_level = depth + 1 >= cutoffs.len().saturating_sub(1) || (queue.len() + 1) >= need;
 
@@ -376,7 +373,7 @@ impl SearchContext {
                     let mut q = *queue;
                     q.push_back(piece);
                     let opts = jade_score::Options {
-                        two_l: self.two_l,
+                        
                         saves: self.saves,
                         hold_enabled: self.hold_enabled,
                         initial_hold: hold,
@@ -607,8 +604,8 @@ fn update_state(state: &ScoreState, board: Board, mv: Move) -> ScoreState {
     }
 }
 
-const fn max_leaf_score(cells: u32, two_l: bool) -> u64 {
-    let r = pieces_to_goal(cells, two_l) as u64;
+const fn max_leaf_score(cells: u32) -> u64 {
+    let r = pieces_to_goal(cells) as u64;
     if r == 0 { 5400 } else { 2400 * (r - 1) + 5400 }
 }
 

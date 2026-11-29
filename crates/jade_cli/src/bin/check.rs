@@ -81,7 +81,7 @@ fn main() {
 
     // `percent` and `reachable` are independent algorithms over the same
     // question, so agreement between them is evidence both are right.
-    let (numer, denom) = percent(board, queues, false, Saves::empty(), true);
+    let (numer, denom) = percent(board, queues, Saves::empty(), true);
     if numer == success as u64 && denom == total as u64 {
         println!("{OK}percent matches ({numer}/{denom})");
     } else {
@@ -181,7 +181,7 @@ fn check_each(board: Board, rows: &[Row], total: usize) -> usize {
         // counter is never left half-overwritten.
         let bad = match &row.queue {
             Ok(q) => {
-                let actual = reachable(board, q, false, Saves::empty(), true);
+                let actual = reachable(board, q, Saves::empty(), true);
                 (actual != row.recorded).then(|| {
                     let name = q.iter().map(ToString::to_string).collect::<String>();
                     format!("{name} expected {} but got {actual}", row.recorded)

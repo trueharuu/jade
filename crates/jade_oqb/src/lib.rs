@@ -62,13 +62,12 @@ pub fn oqb(
     field: Board,
     queue: Queue,
     bag: Bag,
-    two_l: bool,
     initial_hold: Option<Piece>,
     partial: bool,
 ) -> Decision {
     let placed = field.popcount() as usize / 4;
     let see = queue.len();
     let cutoffs = crate::cutoffs(placed, see, bag);
-    let search = DecisionSearch::new(two_l, Saves::empty(), true, partial, initial_hold);
+    let search = DecisionSearch::new(Saves::empty(), true, partial, initial_hold);
     search.solve(field, queue, bag, &cutoffs)
 }

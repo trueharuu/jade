@@ -34,12 +34,9 @@ pub struct BestResult {
 ///
 /// Build with [`Options::new`]. Use struct update syntax to set the
 /// initial state:
-/// `Options { initial_hold: Some(p), ..Options::new(two_l, saves, true) }`.
+/// `Options { initial_hold: Some(p), ..Options::new(saves, true) }`.
 #[derive(Clone, Copy)]
 pub struct Options {
-    /// Accept the 2-line goal board as well as the 4-line goal board.
-    /// Accept 2-line goal.
-    pub two_l: bool,
     /// Save filter.
     pub saves: Saves,
     /// Hold enabled.
@@ -57,9 +54,8 @@ pub struct Options {
 impl Options {
     /// New options.
     #[must_use]
-    pub const fn new(two_l: bool, saves: Saves, hold_enabled: bool) -> Self {
+    pub const fn new(saves: Saves, hold_enabled: bool) -> Self {
         Self {
-            two_l,
             saves,
             hold_enabled,
             initial_hold: None,

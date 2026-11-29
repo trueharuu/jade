@@ -23,6 +23,13 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     let ss = P.search_size();
     let landed = landable_map(&usable, cs);
 
+    // Only landed cells in canonical rotations can be emitted. When every
+    // candidate is reached, further search cannot add a move.
+    let mut candidate = [Board::empty(); Rotation::NB];
+    unroll!(r, cs, {
+        candidate[r] = landed[r] & Board(LANDED_OK[P as usize][r]);
+    });
+
     let mut fit = [Board::empty(); Rotation::NB];
 
     unroll!(r, Rotation::NB, {
@@ -64,6 +71,16 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     unsearched[0].0 &= !(1u64 << (sy * 10 + sx));
     none_spin[0].set(sx, sy);
 
+    if !SPINS {
+        let mut left = Board::empty();
+        unroll!(r, cs, {
+            left.0 |= candidate[r].0 & unsearched[r].0;
+        });
+        if left.0 == 0 {
+            return Moves::empty(P);
+        }
+    }
+
     let mut pending = 1u32;
 
     while pending != 0 {
@@ -90,6 +107,16 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
                 search[r] = Board::empty();
             }
         });
+
+        if !SPINS {
+            let mut left = Board::empty();
+            unroll!(r, cs, {
+                left.0 |= candidate[r].0 & unsearched[r].0;
+            });
+            if left.0 == 0 {
+                break;
+            }
+        }
     }
 
     let mut moves = Moves::empty(P);

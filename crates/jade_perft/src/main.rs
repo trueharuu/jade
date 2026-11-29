@@ -76,29 +76,9 @@ fn main() {
                 }
             };
             queue.truncate(depth);
-            if program.compare {
-                report_compare(board, &queue, program.threads);
-            } else {
-                report(program.model, board, &queue, program.threads);
-            }
+            report(program.model, board, &queue, program.threads);
         }
     });
-}
-
-fn report_compare(board: Board, queue: &Queue, threads: usize) {
-    let name = queue.to_string();
-
-    let oracle_n = perft::run(Model::Oracle, board, queue, threads);
-    let fast_n = perft::run(Model::Fast, board, queue, threads);
-
-    let diff = fast_n as i64 - oracle_n as i64;
-    let diff_str = if diff >= 0 {
-        format!("+{diff}")
-    } else {
-        format!("-{}", diff.abs())
-    };
-
-    println!("perft({name}) = {diff_str} ({oracle_n} -> {fast_n})");
 }
 
 fn report(model: Model, board: Board, queue: &Queue, threads: usize) {

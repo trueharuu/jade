@@ -130,12 +130,11 @@ impl Searcher<'_> {
             | ((node.hold.map_or(0, |p| p as u64 + 1)) << 40)
             | ((node.depth as u64) << 44)
             | ((u64::from(node.score.b2b)) << 48)
-            | ((combo as u64) << 49);
-        if let Some(&prev) = self.memo.get(&key) {
-            if node.acc <= prev {
+            | (u64::from(combo) << 49);
+        if let Some(&prev) = self.memo.get(&key)
+            && node.acc <= prev {
                 return;
             }
-        }
         self.memo.insert(key, node.acc);
 
         let mut placed = false;

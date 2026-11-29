@@ -5,5 +5,4 @@
 pub mod buffer;
 pub mod fast;
 pub mod op;
-pub mod oracle;
 pub mod queue;

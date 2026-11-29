@@ -44,13 +44,13 @@ pub fn moves(model: Model, piece: Piece, board: Board) -> Moves {
 #[must_use]
 fn oracle_moves(piece: Piece, board: Board) -> Moves {
     match piece {
-        Piece::T => oracle::generate::<{ Piece::T }>(&board),
-        Piece::I => oracle::generate::<{ Piece::I }>(&board),
-        Piece::J => oracle::generate::<{ Piece::J }>(&board),
-        Piece::L => oracle::generate::<{ Piece::L }>(&board),
-        Piece::O => oracle::generate::<{ Piece::O }>(&board),
-        Piece::S => oracle::generate::<{ Piece::S }>(&board),
-        Piece::Z => oracle::generate::<{ Piece::Z }>(&board),
+        Piece::T => oracle::generate::<{ Piece::T }, false>(&board),
+        Piece::I => oracle::generate::<{ Piece::I }, false>(&board),
+        Piece::J => oracle::generate::<{ Piece::J }, false>(&board),
+        Piece::L => oracle::generate::<{ Piece::L }, false>(&board),
+        Piece::O => oracle::generate::<{ Piece::O }, false>(&board),
+        Piece::S => oracle::generate::<{ Piece::S }, false>(&board),
+        Piece::Z => oracle::generate::<{ Piece::Z }, false>(&board),
     }
 }
 

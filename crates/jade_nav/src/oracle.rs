@@ -18,10 +18,12 @@ use crate::queue::Fifo;
 /// landed positions on the given board. A placement is reported only when
 /// every one of its cells lands in the play field (the bottom `PLAY_LINES`
 /// rows), over which the board can be filled.
-/// Generate moves.
+///
+/// When `SPINS` is `false`, spin detection is skipped and every move has
+/// [`Spin::None`].
 #[inline]
 #[must_use]
-pub fn generate<const P: Piece>(board: &Board) -> Moves {
+pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     let mut queue = Fifo::new();
     let mut visited: Moves = Moves::empty(P);
     let mut landed = Moves::empty(P);
@@ -29,7 +31,11 @@ pub fn generate<const P: Piece>(board: &Board) -> Moves {
     let usable = usable_map::<P>(board);
     let fit = fit_map::<P>();
 
-    let (c3mask, cf_masks) = t_corners(board);
+    let corners = if SPINS && matches!(P, Piece::T) {
+        Some(t_corners(board))
+    } else {
+        None
+    };
 
     let sx = 4;
     let sy = P.h_spawn();
@@ -96,19 +102,21 @@ pub fn generate<const P: Piece>(board: &Board) -> Moves {
             let (mut new_ghost, kick_idx) =
                 apply_rotation::<P>(&usable, &ghost, ghost.rotation().cw());
             if new_ghost != ghost {
-                let spin = label_spin::<P>(
-                    new_ghost,
-                    c3mask,
-                    cf_masks[new_ghost.rotation() as usize],
-                    kick_idx,
-                );
-                new_ghost = Move::new(
-                    new_ghost.piece(),
-                    new_ghost.x(),
-                    new_ghost.y(),
-                    new_ghost.rotation(),
-                    spin,
-                );
+                if let Some((c3mask, cf_masks)) = corners {
+                    let spin = label_spin::<P>(
+                        new_ghost,
+                        c3mask,
+                        cf_masks[new_ghost.rotation() as usize],
+                        kick_idx,
+                    );
+                    new_ghost = Move::new(
+                        new_ghost.piece(),
+                        new_ghost.x(),
+                        new_ghost.y(),
+                        new_ghost.rotation(),
+                        spin,
+                    );
+                }
                 queue.push_back(new_ghost);
             }
         }
@@ -118,19 +126,21 @@ pub fn generate<const P: Piece>(board: &Board) -> Moves {
             let (mut new_ghost, kick_idx) =
                 apply_rotation::<P>(&usable, &ghost, ghost.rotation().ccw());
             if new_ghost != ghost {
-                let spin = label_spin::<P>(
-                    new_ghost,
-                    c3mask,
-                    cf_masks[new_ghost.rotation() as usize],
-                    kick_idx,
-                );
-                new_ghost = Move::new(
-                    new_ghost.piece(),
-                    new_ghost.x(),
-                    new_ghost.y(),
-                    new_ghost.rotation(),
-                    spin,
-                );
+                if let Some((c3mask, cf_masks)) = corners {
+                    let spin = label_spin::<P>(
+                        new_ghost,
+                        c3mask,
+                        cf_masks[new_ghost.rotation() as usize],
+                        kick_idx,
+                    );
+                    new_ghost = Move::new(
+                        new_ghost.piece(),
+                        new_ghost.x(),
+                        new_ghost.y(),
+                        new_ghost.rotation(),
+                        spin,
+                    );
+                }
                 queue.push_back(new_ghost);
             }
         }
@@ -140,19 +150,21 @@ pub fn generate<const P: Piece>(board: &Board) -> Moves {
             let (mut new_ghost, kick_idx) =
                 apply_rotation::<P>(&usable, &ghost, ghost.rotation().flip());
             if new_ghost != ghost {
-                let spin = label_spin::<P>(
-                    new_ghost,
-                    c3mask,
-                    cf_masks[new_ghost.rotation() as usize],
-                    kick_idx,
-                );
-                new_ghost = Move::new(
-                    new_ghost.piece(),
-                    new_ghost.x(),
-                    new_ghost.y(),
-                    new_ghost.rotation(),
-                    spin,
-                );
+                if let Some((c3mask, cf_masks)) = corners {
+                    let spin = label_spin::<P>(
+                        new_ghost,
+                        c3mask,
+                        cf_masks[new_ghost.rotation() as usize],
+                        kick_idx,
+                    );
+                    new_ghost = Move::new(
+                        new_ghost.piece(),
+                        new_ghost.x(),
+                        new_ghost.y(),
+                        new_ghost.rotation(),
+                        spin,
+                    );
+                }
                 queue.push_back(new_ghost);
             }
         }

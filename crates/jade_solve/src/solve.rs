@@ -8,6 +8,7 @@ use jade_core::queue::CAP;
 
 use crate::rules::completes_goal;
 use crate::rules::outside_playfield;
+use crate::rules::is_pc_state;
 use crate::rules::pieces_to_goal;
 use crate::rules::pruned;
 use crate::saves::Saves;
@@ -250,6 +251,7 @@ impl Solver {
             if child.pruned() {
                 continue;
             }
+            #[cfg(not(feature = "six-line"))]
             if self.seen(child.0 | ctx.stamp) {
                 continue;
             }
@@ -296,8 +298,10 @@ pub fn reachable(board: Board, queue: &[Piece], saves: Saves, hold: bool) -> boo
 /// Layout: board bits 0..40, hold bits 40..44 (0 = empty, else piece + 1),
 /// depth bits 44..48. Bits 48..64 are zero.
 #[repr(transparent)]
+#[cfg(not(feature = "six-line"))]
 pub struct Node(u64);
 
+#[cfg(not(feature = "six-line"))]
 impl Node {
     /// New node.
     #[must_use]
@@ -341,11 +345,59 @@ impl Node {
         pruned(self.board())
     }
 
-    /// Returns whether the board is `PC_2` or `PC_4` as `two_l` requires, and
-    /// the leftover satisfies `save`.
+    /// Returns whether the board is a recognized PC state and the leftover
+    /// satisfies `save`.
     #[must_use]
     pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
-        let board = self.board();
-        (board == PC_2 || board == PC_4) && save_ok(save, self.hold(), active)
+        is_pc_state(self.board()) && save_ok(save, self.hold(), active)
+    }
+}
+
+#[cfg(feature = "six-line")]
+#[derive(Clone, Copy)]
+pub struct Node {
+    board: Board,
+    hold: Option<Piece>,
+    depth: u8,
+}
+
+#[cfg(feature = "six-line")]
+impl Node {
+    /// New node.
+    #[must_use]
+    pub const fn new(board: Board, hold: Option<Piece>, depth: u8) -> Self {
+        Self { board, hold, depth }
+    }
+
+    /// Board.
+    #[must_use]
+    pub const fn board(&self) -> Board {
+        self.board
+    }
+
+    /// Hold.
+    #[must_use]
+    pub const fn hold(&self) -> Option<Piece> {
+        self.hold
+    }
+
+    /// Depth.
+    #[must_use]
+    pub const fn depth(&self) -> u8 {
+        self.depth
+    }
+
+    /// Returns whether the board can never reach any goal.
+    #[inline]
+    #[must_use]
+    pub const fn pruned(&self) -> bool {
+        pruned(self.board())
+    }
+
+    /// Returns whether the board is a recognized PC state and the leftover
+    /// satisfies `save`.
+    #[must_use]
+    pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
+        is_pc_state(self.board()) && save_ok(save, self.hold(), active)
     }
 }

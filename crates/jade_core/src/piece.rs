@@ -135,7 +135,14 @@ impl Piece {
     #[inline]
     #[must_use]
     pub const fn h_spawn(self) -> i32 {
-        4
+        #[cfg(feature = "six-line")]
+        {
+            5
+        }
+        #[cfg(not(feature = "six-line"))]
+        {
+            4
+        }
     }
 }
 

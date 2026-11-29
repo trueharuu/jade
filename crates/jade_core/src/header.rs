@@ -14,6 +14,9 @@ pub const BITS: u32 = 60;
 pub const MASK: u64 = (1u64 << BITS) - 1;
 
 /// Rows of the play field. The rows above it are a piece movement margin.
+#[cfg(feature = "six-line")]
+pub const PLAY_LINES: i32 = 6;
+#[cfg(not(feature = "six-line"))]
 pub const PLAY_LINES: i32 = 4;
 
 /// Spawn column.
@@ -135,7 +138,7 @@ pub const LANDED_OK: [[u64; Rotation::NB]; Piece::NB] = const {
             }
 
             let bottom = -min_y;
-            let top = 3 - max_y;
+            let top = PLAY_LINES - 1 - max_y;
             let mut row = bottom;
             while row <= top {
                 out[p][rc] |= row_word(row);

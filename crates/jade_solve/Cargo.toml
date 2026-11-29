@@ -17,3 +17,4 @@ workspace = true
 
 [features]
 stats = []
+six-line = []

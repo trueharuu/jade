@@ -6,5 +6,8 @@ edition = "2024"
 [dependencies]
 jade_core = { version = "0.1.0", path = "../jade_core" }
 
+[features]
+six-line = []
+
 [lints]
 workspace = true

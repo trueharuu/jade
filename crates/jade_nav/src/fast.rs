@@ -88,7 +88,8 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     let mut full_spin = [Board::empty(); Rotation::NB];
 
     let is_t = matches!(P, Piece::T);
-    let tc = if is_t && SPINS {
+    let track_spins = is_t && SPINS;
+    let tc = if track_spins {
         Some(t_corners(board))
     } else {
         None
@@ -123,8 +124,9 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
             if pending & (1 << r) != 0 {
                 pending &= !(1 << r);
 
-                // Shifts reset spin: newly reached cells are `None`.
-                shifts(&mut search, &mut unsearched, r, &fit, &mut none_spin);
+                // Shifts reset spin. Only T moves with spin detection need
+                // the extra `none` label map.
+                shifts::<P, SPINS>(&mut search, &mut unsearched, r, &fit, &mut none_spin);
 
                 if !matches!(P, Piece::O) {
                     kick_seq::<P, { r }, SPINS>(
@@ -159,7 +161,7 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
         let reached = !unsearched[r] & fit[r];
         let landed_cells = reached & landed[r] & Board(LANDED_OK[P as usize][r]);
 
-        moves.none[r] = landed_cells & none_spin[r];
+        moves.none[r] = landed_cells & if track_spins { none_spin[r] } else { reached };
         if is_t && SPINS {
             moves.mini[r] = landed_cells & mini_spin[r];
             moves.full[r] = landed_cells & full_spin[r];
@@ -170,7 +172,7 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
 }
 
 #[inline]
-fn shifts(
+fn shifts<const P: Piece, const SPINS: bool>(
     search: &mut [Board; Rotation::NB],
     unsearched: &mut [Board; Rotation::NB],
     r: usize,
@@ -180,7 +182,9 @@ fn shifts(
     loop {
         let g = search[r];
         let all = g.shr() | g.shl() | g.shd();
-        none_spin[r] |= all & fit[r];
+        if matches!(P, Piece::T) && SPINS {
+            none_spin[r] |= all & fit[r];
+        }
         let temp = all & unsearched[r];
 
         if !temp.any() {
@@ -221,7 +225,7 @@ fn kick_seq<const P: Piece, const R: usize, const SPINS: bool>(
     mini_spin: &mut [Board; Rotation::NB],
     full_spin: &mut [Board; Rotation::NB],
 ) {
-    let is_t = matches!(P, Piece::T);
+    let track_spins = matches!(P, Piece::T) && SPINS;
 
     unroll!(t, P.search_size(), {
         let mut temp = search[R];
@@ -235,24 +239,19 @@ fn kick_seq<const P: Piece, const R: usize, const SPINS: bool>(
 
                 // Label spin arrivals (T only), for all first-valid arrivals,
                 // regardless of whether the cell is new to `unsearched`.
-                if is_t && SPINS {
-                    if let Some((c3, cf)) = tc {
-                        let spins = arrivals & *c3;
-                        if matches!(n, 4 | 5) {
-                            full_spin[t] |= spins;
-                        } else {
-                            let front = spins & cf[t];
-                            let back = spins & !cf[t];
-                            full_spin[t] |= front;
-                            mini_spin[t] |= back;
-                        }
-                        // Rotations that do not satisfy 3 corners carry no
-                        // spin.
-                        let no_spin_arrivals = arrivals & !*c3;
-                        none_spin[t] |= no_spin_arrivals;
+                if let (true, Some((c3, cf))) = (track_spins, tc) {
+                    let spins = arrivals & *c3;
+                    if matches!(n, 4 | 5) {
+                        full_spin[t] |= spins;
+                    } else {
+                        let front = spins & cf[t];
+                        let back = spins & !cf[t];
+                        full_spin[t] |= front;
+                        mini_spin[t] |= back;
                     }
-                } else {
-                    none_spin[t] |= arrivals;
+                    // Rotations that do not satisfy 3 corners carry no spin.
+                    let no_spin_arrivals = arrivals & !*c3;
+                    none_spin[t] |= no_spin_arrivals;
                 }
 
                 result |= arrivals;

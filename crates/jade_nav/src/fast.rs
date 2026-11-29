@@ -126,7 +126,7 @@ fn shifts(
         }
 
         search[r] |= temp;
-        unsearched[r] &= !temp;
+        unsearched[r] ^= temp;
     }
 }
 
@@ -191,7 +191,7 @@ fn kick_seq<const P: Piece, const R: usize, const SPINS: bool>(
 
         if result.any() {
             search[t] |= result;
-            unsearched[t] &= !result;
+            unsearched[t] ^= result;
             *pending |= 1 << t;
         }
     });

@@ -589,7 +589,11 @@ pub fn main() {
                 for (i, &m) in res.moves.iter().enumerate() {
                     let page = f.add_page();
                     if i == 0 {
-                        for y in 0..4 {
+                        #[cfg(feature = "six-line")]
+                        let rows = 6usize;
+                        #[cfg(not(feature = "six-line"))]
+                        let rows = 4usize;
+                        for y in 0..rows {
                             for x in 0..10 {
                                 if board.get(x as i32, y as i32) {
                                     page.field[y][x] = fumen::CellColor::Grey;

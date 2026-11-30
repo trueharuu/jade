@@ -117,11 +117,11 @@ pub fn completes_goal(board: Board, piece: Piece, goal: Board) -> bool {
 pub fn is_pc_state(board: Board) -> bool {
     #[cfg(feature = "six-line")]
     {
-        board == PC_2 || board == PC_4
+        board == PC_2 || board == PC_4 || board == PC_6
     }
     #[cfg(not(feature = "six-line"))]
     {
-        board == PC_2
+        board == PC_2 || board == PC_4
     }
 }
 

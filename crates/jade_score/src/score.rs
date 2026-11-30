@@ -6,6 +6,9 @@ use crate::event::Event;
 
 /// Cells on the board after a perfect clear of a 4-row playfield pass.
 /// A board with this many cells is a goal board for the 4-line target.
+#[cfg(feature = "six-line")]
+pub(super) const PC_CELLS: u32 = 60;
+#[cfg(not(feature = "six-line"))]
 pub(super) const PC_CELLS: u32 = 40;
 
 /// Cells in one piece.

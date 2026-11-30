@@ -9,12 +9,11 @@ use jade_core::list::List;
 use jade_core::piece::Piece;
 use jade_core::placement::Move;
 use jade_core::queue::CAP;
+use jade_solve::rules::is_pc_state;
 use jade_solve::rules::outside_playfield;
 use jade_solve::rules::pieces_to_goal;
 use jade_solve::rules::pruned;
 use jade_solve::saves::save_ok;
-use jade_solve::solve::PC_2;
-use jade_solve::solve::PC_4;
 use jade_solve::solve::moves;
 
 use crate::event::Event;
@@ -106,10 +105,16 @@ impl Searcher<'_> {
     fn search(&mut self, node: Node) {
         let saves = self.opts.saves;
 
-        if is_goal_board(node.board)
+        if is_pc_state(node.board)
             && save_ok(saves, node.hold, self.queue.get(node.depth).copied())
         {
             self.record(node.acc);
+            let cleared = node.board.clearshift();
+            if node.depth < self.queue.len() || node.hold.is_some() {
+                let mut next = node;
+                next.board = cleared;
+                self.search(next);
+            }
             return;
         }
 
@@ -216,7 +221,7 @@ impl Searcher<'_> {
         let in_hold = usize::from(hold_after.is_some());
         let can_continue = self.queue.len().saturating_sub(depth_after) + in_hold >= k + extra;
         let goal_possible =
-            save && (cells_after == PC_CELLS || cells_after == PC_2_CELLS);
+            save && (cells_after == PC_2_CELLS || cells_after == 40 || cells_after == PC_CELLS);
 
         if !can_continue && !goal_possible {
             return false;
@@ -234,7 +239,7 @@ impl Searcher<'_> {
             let Some((next, lines)) = apply(node.board, m) else {
                 continue;
             };
-            let pc = is_goal_board(next) && save;
+            let pc = is_pc_state(next) && save;
             if !(can_continue || pc) {
                 continue;
             }
@@ -287,9 +292,4 @@ fn apply(board: Board, m: Move) -> Option<(Board, u32)> {
     let lines = (cleared as u32).saturating_sub(board.line_clears() as u32);
     let next = n2;
     (!outside_playfield(next) && !pruned(next)).then_some((next, lines))
-}
-
-#[inline]
-fn is_goal_board(board: Board) -> bool {
-    board == PC_4 || board == PC_2
 }

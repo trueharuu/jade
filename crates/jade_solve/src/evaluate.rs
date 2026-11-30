@@ -12,6 +12,7 @@ use rayon::prelude::*;
 
 use crate::Saves;
 use crate::percent::children;
+use crate::rules::PC_FULL_CELLS;
 use crate::rules::piece_from_index;
 use crate::saves::save_ok;
 use crate::solve::PC_4;
@@ -132,7 +133,7 @@ impl Evaluator {
             return Vec::new();
         };
         let cells = first.0.count_ones();
-        if d == 0 || cells % 4 != 0 || cells > 40 {
+        if d == 0 || cells % 4 != 0 || cells > PC_FULL_CELLS {
             return Vec::new();
         }
         let prep = Prepared::new(solves, cells, saves, hold);

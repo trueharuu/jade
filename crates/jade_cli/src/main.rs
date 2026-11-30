@@ -198,6 +198,10 @@ pub enum Command {
         /// Whether to support hold.
         #[arg(long, default_value_t = Hold(true))]
         hold: Hold,
+
+        /// Enable partial scoring for queues that do not perfect clear.
+        #[arg(long, default_value_t = false)]
+        partial: bool,
     },
 
     /// Build a decision tree for a queue.
@@ -579,10 +583,13 @@ pub fn main() {
             field,
             save,
             hold,
+            partial,
         } => {
             let board = parse_board(field.as_deref());
 
-            if let Some(res) = Options::new(save, *hold).best(board, queue.as_slice()) {
+            let mut opts = Options::new(save, *hold);
+            opts.partial = partial;
+            if let Some(res) = opts.best(board, queue.as_slice()) {
                 let mut b = board;
                 let mut f = Fumen::default();
                 let mut cleared = 0i32;

@@ -67,7 +67,7 @@ pub const fn pruned(board: Board) -> bool {
 pub const fn outside_playfield(board: Board) -> bool {
     #[cfg(feature = "six-line")]
     {
-        false
+        board.0 >> 60 != 0
     }
     #[cfg(not(feature = "six-line"))]
     {

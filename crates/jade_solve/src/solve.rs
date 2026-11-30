@@ -8,7 +8,6 @@ use jade_core::queue::CAP;
 
 use crate::rules::completes_goal;
 use crate::rules::outside_playfield;
-use crate::rules::is_pc_state;
 use crate::rules::is_terminal_goal;
 use crate::rules::pieces_to_goal;
 use crate::rules::PC_FULL_CELLS;

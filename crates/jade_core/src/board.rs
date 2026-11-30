@@ -169,16 +169,26 @@ impl Board {
 
         let b = self.0 & FIELD;
 
-        let full = (b >> 30) & (b >> 20) & (b >> 10) & b;
-        let not_empty = (b >> 30) | (b >> 20) | (b >> 10) | b;
+        let mut full = b;
+        let mut not_empty = 0u128;
+        let mut i = 0;
+        while i < PLAY_LINES {
+            full &= b >> (i as u32 * 10);
+            not_empty |= b >> (i as u32 * 10);
+            i += 1;
+        }
 
         let left_bounded = (b << 1) | LEFT_WALL;
         let right_bounded = (b >> 1) | RIGHT_WALL;
 
         let bounded_cells = (left_bounded & right_bounded) | b;
 
-        let bounded =
-            (bounded_cells >> 30) & (bounded_cells >> 20) & (bounded_cells >> 10) & bounded_cells;
+        let mut bounded = bounded_cells;
+        let mut i = 0;
+        while i < PLAY_LINES {
+            bounded &= bounded_cells >> (i as u32 * 10);
+            i += 1;
+        }
 
         // A column that is neither empty nor full, and whose every empty cell
         // is bounded, makes the board impossible.  `bounded` has no bits set
@@ -231,25 +241,25 @@ impl Board {
         // of it.  A left region has 4*cols cells, so its empty count is a
         // multiple of four exactly when the filled count is.
 
-        if ((b | (b >> 1)) & COL_1) == COL_1 && !(b & LEFT_1).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_1) == COL_1 && (b & LEFT_1).count_ones() % 4 != ((PLAY_LINES as u32 * 2) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_2) == COL_2 && !(b & LEFT_2).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_2) == COL_2 && (b & LEFT_2).count_ones() % 4 != ((PLAY_LINES as u32 * 3) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_3) == COL_3 && !(b & LEFT_3).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_3) == COL_3 && (b & LEFT_3).count_ones() % 4 != ((PLAY_LINES as u32 * 4) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_4) == COL_4 && !(b & LEFT_4).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_4) == COL_4 && (b & LEFT_4).count_ones() % 4 != ((PLAY_LINES as u32 * 5) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_5) == COL_5 && !(b & LEFT_5).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_5) == COL_5 && (b & LEFT_5).count_ones() % 4 != ((PLAY_LINES as u32 * 6) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_6) == COL_6 && !(b & LEFT_6).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_6) == COL_6 && (b & LEFT_6).count_ones() % 4 != ((PLAY_LINES as u32 * 7) % 4) {
             return true;
         }
-        if ((b | (b >> 1)) & COL_7) == COL_7 && !(b & LEFT_7).count_ones().is_multiple_of(4) {
+        if ((b | (b >> 1)) & COL_7) == COL_7 && (b & LEFT_7).count_ones() % 4 != ((PLAY_LINES as u32 * 8) % 4) {
             return true;
         }
 
@@ -321,12 +331,14 @@ impl Board {
     pub const fn has_full_row(self) -> bool {
         const ROW: u128 = 0x3FF;
         let b = self.0;
-        (b & ROW) == ROW
-            || ((b >> 10) & ROW) == ROW
-            || ((b >> 20) & ROW) == ROW
-            || ((b >> 30) & ROW) == ROW
-            || ((b >> 40) & ROW) == ROW
-            || ((b >> 50) & ROW) == ROW
+        let mut i = 0;
+        while i < LINES {
+            if ((b >> (i as u32 * 10)) & ROW) == ROW {
+                return true;
+            }
+            i += 1;
+        }
+        false
     }
 
     /// Returns an iterator over the positions of filled cells in the board.

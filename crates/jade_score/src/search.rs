@@ -223,7 +223,7 @@ impl Searcher<'_> {
         let goal_possible =
             save && (cells_after == PC_2_CELLS || cells_after == 40 || cells_after == PC_CELLS);
 
-        if !can_continue && !goal_possible {
+        if !can_continue && !goal_possible && !self.opts.partial {
             return false;
         }
 
@@ -240,7 +240,7 @@ impl Searcher<'_> {
                 continue;
             };
             let pc = is_pc_state(next) && save;
-            if !(can_continue || pc) {
+            if !(can_continue || pc || self.opts.partial) {
                 continue;
             }
             let (state, event) = node.score.apply(m.spin(), lines, pc);
@@ -259,6 +259,7 @@ impl Searcher<'_> {
         cands.sort_by_key(|c| Reverse(c.score));
 
         if cands.is_empty() {
+            eprintln!("DEBUG no cands ply={ply}");
             self.pool[ply] = cands;
             return false;
         }

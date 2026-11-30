@@ -8,6 +8,7 @@ use crate::Saves;
 use crate::moves::moves;
 use crate::rules::PC_FULL;
 use crate::rules::PC_FULL_CELLS;
+use crate::rules::outside_playfield;
 use crate::rules::piece_from_index;
 use crate::saves::save_ok;
 
@@ -252,8 +253,7 @@ pub(crate) fn children(boards: &[u128], piece: Piece) -> Vec<u128> {
             let mut n = b;
             n |= m.mask();
             n = n.clearshift();
-            // Bits at or above bit 40 are outside the playfield.
-            if n.0 >> 40 != 0 || board_pruned(n) {
+            if outside_playfield(n) || board_pruned(n) {
                 continue;
             }
             next.push(n.0);

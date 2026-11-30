@@ -18,8 +18,8 @@ use jade_core::rotation::Rotation;
 use jade_core::spin::Spin;
 
 /// Static origin bounds for the three non-origin cells of each rotation.
-const VALID: [[u64; Rotation::NB]; Piece::NB] = {
-    let mut out = [[0u64; Rotation::NB]; Piece::NB];
+const VALID: [[u128; Rotation::NB]; Piece::NB] = {
+    let mut out = [[0u128; Rotation::NB]; Piece::NB];
     let mut p = 0usize;
     while p < Piece::NB {
         let mut r = 0usize;
@@ -277,8 +277,8 @@ pub fn vertical_ceiling(mut surface: Board, ceiling: i32) -> Board {
 #[inline]
 #[must_use]
 pub fn horizontal_tuck(s: Board, usable: &Board) -> Board {
-    const ML: u64 = MASK & !col_mask(9);
-    const MR: u64 = MASK & !col_mask(0);
+    const ML: u128 = MASK & !col_mask(9);
+    const MR: u128 = MASK & !col_mask(0);
     Board(((s.0 & ML) << 1) | ((s.0 & MR) >> 1)) & *usable
 }
 

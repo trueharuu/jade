@@ -48,11 +48,11 @@ pub const CELLS: [[Cells; Rotation::NB]; Piece::NB] = const {
 /// A packed placement: the mask is stored in a frame whose top-left cell
 /// sits at bit 0; `x_bias` is `-min_x` and `min_y` restores the vertical
 /// position on apply. `width` is unused.
-pub type PlaceMask = (u64, i8, i8, i8);
+pub type PlaceMask = (u128, i8, i8, i8);
 
 /// Packed placement masks.
 pub const PMASK: [[PlaceMask; Rotation::NB]; Piece::NB] = const {
-    let mut out = [[(0u64, 0i8, 0i8, 0i8); Rotation::NB]; Piece::NB];
+    let mut out = [[(0u128, 0i8, 0i8, 0i8); Rotation::NB]; Piece::NB];
     let pieces = [
         Piece::T,
         Piece::I,
@@ -99,12 +99,12 @@ pub const PMASK: [[PlaceMask; Rotation::NB]; Piece::NB] = const {
 
             let x_bias = -min_x;
             let width = max_x - min_x + 1;
-            let mut mask = 0u64;
+            let mut mask = 0u128;
             let mut i = 0;
             while i < 4 {
                 let x = cells[i].0 as i32 + x_bias;
                 let y = cells[i].1 as i32 - min_y;
-                mask |= 1u64 << (y * WIDTH + x) as u32;
+                mask |= 1u128 << (y * WIDTH + x) as u32;
                 i += 1;
             }
 
@@ -118,7 +118,7 @@ pub const PMASK: [[PlaceMask; Rotation::NB]; Piece::NB] = const {
 
 /// Placement mask for a piece.
 #[must_use]
-pub const fn place_mask(piece: Piece, rotation: Rotation, x: i32, y: i32) -> u64 {
+pub const fn place_mask(piece: Piece, rotation: Rotation, x: i32, y: i32) -> u128 {
     let (ox, oy) = piece.canonical_offset(rotation);
     let canon = piece.canonical_rotation(rotation) as usize;
     let cx = x - ox;

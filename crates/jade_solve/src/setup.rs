@@ -41,7 +41,7 @@ pub fn setups(pattern: &DisjointPattern, n: usize, hold: bool) -> BTreeMap<Queue
 
     // Every placement order, with the multiset key of its pieces. One sort
     // gives both the groups and the sorted codes inside each group.
-    let mut pairs: Vec<(u64, u64)> = Vec::new();
+    let mut pairs: Vec<(u128, u128)> = Vec::new();
     for (queue, split) in prefixes(pattern, n) {
         schedules(
             queue,
@@ -67,7 +67,7 @@ pub fn setups(pattern: &DisjointPattern, n: usize, hold: bool) -> BTreeMap<Queue
     // Board sets of placement prefixes, shared by all piece sets.
     let mut memo = Memo::new();
     let mut scratch = Scratch::default();
-    let mut orders: Vec<u64> = Vec::new();
+    let mut orders: Vec<u128> = Vec::new();
 
     let mut out = BTreeMap::new();
     let mut i = 0;
@@ -106,10 +106,10 @@ const fn queue_from(pieces: &[Piece]) -> Queue {
 /// with the length of its left part (0 for a mixed pattern). Only these pieces
 /// can take part in a setup.
 ///
-/// Each queue is one `u64`: the first `n + 1` pieces, 3 bits per piece with
+/// Each queue is one `u128`: the first `n + 1` pieces, 3 bits per piece with
 /// the first piece in the highest digit, then the queue length above bit
 /// [`LEN_SHIFT`].
-fn prefixes(pattern: &DisjointPattern, n: usize) -> BTreeSet<(u64, usize)> {
+fn prefixes(pattern: &DisjointPattern, n: usize) -> BTreeSet<(u128, usize)> {
     let cut = |q: &Queue| encode(q.prefix(n + 1));
     match pattern {
         DisjointPattern::Mixed(p) => p.expand().into_iter().map(|q| (cut(&q), 0)).collect(),
@@ -128,24 +128,24 @@ fn prefixes(pattern: &DisjointPattern, n: usize) -> BTreeSet<(u64, usize)> {
     }
 }
 
-/// Packs a queue into a `u64`. See [`prefixes`] for the layout.
-fn encode(pieces: &[Piece]) -> u64 {
+/// Packs a queue into a `u128`. See [`prefixes`] for the layout.
+fn encode(pieces: &[Piece]) -> u128 {
     let mut code = 0;
     for &p in pieces {
-        code = (code << 3) | p as u64;
+        code = (code << 3) | p as u128;
     }
-    code | ((pieces.len() as u64) << LEN_SHIFT)
+    code | ((pieces.len() as u128) << LEN_SHIFT)
 }
 
 /// Returns the number of pieces in an encoded queue.
 #[inline(always)]
-const fn q_len(queue: u64) -> usize {
+const fn q_len(queue: u128) -> usize {
     (queue >> LEN_SHIFT) as usize
 }
 
 /// Returns the piece at index `i` of an encoded queue.
 #[inline(always)]
-const fn q_get(queue: u64, i: usize) -> Piece {
+const fn q_get(queue: u128, i: usize) -> Piece {
     piece_from_index(((queue >> (3 * (q_len(queue) - 1 - i))) & 7) as u8)
 }
 
@@ -159,13 +159,13 @@ const fn q_get(queue: u64, i: usize) -> Piece {
 /// queue index stays unplaced, and the left part of a disjoint pattern needs
 /// that index.
 #[allow(clippy::too_many_arguments)]
-fn schedules<F: FnMut(u64, u64, Option<usize>, usize)>(
-    queue: u64,
+fn schedules<F: FnMut(u128, u128, Option<usize>, usize)>(
+    queue: u128,
     hold_on: bool,
     d: usize,
     hold: Option<usize>,
-    code: u64,
-    key: u64,
+    code: u128,
+    key: u128,
     left: usize,
     f: &mut F,
 ) {
@@ -177,7 +177,7 @@ fn schedules<F: FnMut(u64, u64, Option<usize>, usize)>(
     if d >= len {
         return;
     }
-    let active = q_get(queue, d) as u64;
+    let active = q_get(queue, d) as u128;
     schedules(
         queue,
         hold_on,
@@ -193,7 +193,7 @@ fn schedules<F: FnMut(u64, u64, Option<usize>, usize)>(
     }
     match hold {
         Some(h) => {
-            let piece = q_get(queue, h) as u64;
+            let piece = q_get(queue, h) as u128;
             schedules(
                 queue,
                 hold_on,
@@ -207,7 +207,7 @@ fn schedules<F: FnMut(u64, u64, Option<usize>, usize)>(
         }
         None => {
             if d + 1 < len {
-                let piece = q_get(queue, d + 1) as u64;
+                let piece = q_get(queue, d + 1) as u128;
                 schedules(
                     queue,
                     hold_on,
@@ -226,7 +226,7 @@ fn schedules<F: FnMut(u64, u64, Option<usize>, usize)>(
 /// Writes the pieces of a multiset key into `buf`, in order of piece index,
 /// and returns their count. `buf` must hold 10 pieces, the most that a setup
 /// can place.
-fn decode_multiset(key: u64, buf: &mut [Piece; 10]) -> usize {
+fn decode_multiset(key: u128, buf: &mut [Piece; 10]) -> usize {
     let mut len = 0;
     for p in 0..7u8 {
         for _ in 0..((key >> (4 * p)) & 0xf) {
@@ -244,7 +244,7 @@ fn decode_multiset(key: u64, buf: &mut [Piece; 10]) -> usize {
 /// map entry and a new box.
 struct Memo {
     index: NoHashMap<u64, u32>,
-    sets: Vec<Vec<u64>>,
+    sets: Vec<Vec<u128>>,
 }
 
 impl Memo {
@@ -265,8 +265,8 @@ impl Memo {
     /// Makes sure that the memo has the board set of every prefix of `code`, up
     /// to the length `len`, and returns the arena index of the length-`len`
     /// set. `code` has `n` digits and its first piece is the highest.
-    fn ensure(&mut self, n: usize, code: u64, len: usize) -> u32 {
-        let top = Self::key(len, code >> (3 * (n - len)));
+    fn ensure(&mut self, n: usize, code: u128, len: usize) -> u32 {
+        let top = Self::key(len, (code >> (3 * (n - len))) as u64);
         if let Some(&i) = self.index.get(&top) {
             return i;
         }
@@ -274,7 +274,7 @@ impl Memo {
         // fail.
         let mut parent = 0;
         for l in 1..=len {
-            let digit = code >> (3 * (n - l));
+            let digit = (code >> (3 * (n - l))) as u64;
             let key = Self::key(l, digit);
             if let Some(&i) = self.index.get(&key) {
                 parent = i;
@@ -295,15 +295,15 @@ impl Memo {
 #[derive(Default)]
 struct Scratch {
     /// The `n - 1` piece prefixes of one group, split by the last piece.
-    by_last: [Vec<u64>; 7],
+    by_last: [Vec<u128>; 7],
     /// The arena indices of the parent sets, one list per last piece.
     parents: [Vec<u32>; 7],
     /// The parent sets of the current group, sorted and unique.
-    merged: Vec<u64>,
+    merged: Vec<u128>,
     /// The boards after the last piece, one set per last piece.
-    step: [Vec<u64>; 7],
+    step: [Vec<u128>; 7],
     /// The result for the current group.
-    out: Vec<u64>,
+    out: Vec<u128>,
 }
 
 /// Returns the sorted, unique boards after placing any of `orders` (unique
@@ -317,7 +317,7 @@ struct Scratch {
 /// prefix sets are also shared between piece sets through `memo`. The memo
 /// holds one board set for each prefix up to the length `n - 1`, so it grows
 /// quickly with `n`.
-fn setup_boards<'a>(n: usize, orders: &[u64], memo: &'a mut Memo, s: &'a mut Scratch) -> &'a [u64] {
+fn setup_boards<'a>(n: usize, orders: &[u128], memo: &'a mut Memo, s: &'a mut Scratch) -> &'a [u128] {
     for prefixes in &mut s.by_last {
         prefixes.clear();
     }

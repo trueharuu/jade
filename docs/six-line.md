@@ -14,11 +14,13 @@ Add support for a six-row playfield perfect clear (`PC_6`, 60 cells) to Jade, ga
 
 ## Proposed Behavior
 
-- With `--features six-line`, `PLAY_LINES` becomes 6. All six rows are the playfield.
-- The full goal becomes `PC_6` (60 cells, the entire board).
-- `two_l` is removed. `PC_2` remains a recognized PC state, not a selectable mode.
-- The `fast` move generator adapts through constants.
-- The default build is unchanged.
+- With `--features six-line`, `LINES` becomes 8 and `PLAY_LINES` becomes 6. The playfield grows to six rows, with two margin rows above it.
+- `Board` becomes `u128`. `BITS` becomes 80 and `MASK` covers all 80 bits.
+- The full goal becomes `PC_6` (60 cells).
+- `two_l` is removed. `PC_2` remains a recognized PC state.
+- The spawn row is 4 in the default build and 6 in the six-line build.
+- The `fast` move generator must restore the `fit` masks for the larger playfield.
+- The default build keeps `LINES = 6`, `PLAY_LINES = 4`, and `Board = u64`.
 
 ## PC states and terminating goals
 
@@ -47,11 +49,18 @@ Gate six-line-specific code with `#[cfg(feature = "six-line")]`.
 ### Core changes (`jade_core`)
 
 - `header.rs`:
+  - `LINES`: 6 normally, 8 under the feature.
   - `PLAY_LINES`: 4 normally, 6 under the feature.
-  - Add `PC_FULL_CELLS`: 40 normally, 60 under the feature.
+  - `BITS`: 60 normally, 80 under the feature.
+  - `MASK`: `(1 << BITS) - 1`.
+  - `Board` becomes `u128` under the feature.
+  - `row_word`, `col_mask`, `rows_below`, and `dx_mask` scale to `LINES`.
   - `LANDED_OK`: top row becomes `PLAY_LINES - 1 - max_y`.
-  - `SPAWN_Y` stays 4. `h_spawn` in `piece.rs` becomes 5 under the feature.
-- `board.rs`: `has_isolated_cell` and `has_imbalanced_split` already use `PLAY_LINES`. No other change needed.
+  - `h_spawn`: 4 normally, 6 under the feature.
+- `board.rs`:
+  - Change `Board(pub u64)` to `Board(pub u128)` under the feature.
+  - Update `clearshift` for 8 rows.
+  - Update `has_isolated_cell` and `has_imbalanced_split` for the larger playfield.
 - `piece.rs`: gate `h_spawn`.
 
 ### Solver changes (`jade_solve`)
@@ -62,8 +71,10 @@ Gate six-line-specific code with `#[cfg(feature = "six-line")]`.
   - `pieces_to_goal` targets the terminating goal only.
   - `completes_goal` takes the goal board as a parameter.
 - `solve.rs`:
-  - `Node` must change. A 60-bit board no longer fits in 48 bits. Use a struct `{ board: Board, hold: Option<Piece>, depth: u8 }` under the feature, or pack into `u128`. Keep the packed `u64` form in the default build for performance.
+  - `Node` becomes a struct in both builds: `{ board: Board, hold: Option<Piece>, depth: u8 }`. The 80-bit board does not fit in a packed `u64`.
+  - The failure cache uses a `HashSet<u128>` under the feature.
   - Replace hardcoded `40` and `cells == 40` with `PC_FULL_CELLS`.
+  - Restore the `fit`-based placement bounds in `place`.
 - `percent.rs`: same replacements.
 
 ### Score changes (`jade_score`)
@@ -88,8 +99,9 @@ Gate six-line-specific code with `#[cfg(feature = "six-line")]`.
 
 ### Risks
 
-- `Node` layout change affects the cache hash and the 48-bit word format. Add unit tests for `Node::board`, `hold`, and `depth` under both features.
-- `two_l` and the six-line goal interact. Document that `two_l` still means the 20-cell goal.
+- Changing `Board` to `u128` touches every crate and the fumen codec. This is the highest-risk part.
+- `Node` becomes a struct, so the packed-cache optimization is lost in both builds.
+- `has_isolated_cell` and `has_imbalanced_split` must be re-derived for 6 play rows.
 - Test fixtures are four-line only. Add six-line fixtures or gate them.
 
 ### Compatibility

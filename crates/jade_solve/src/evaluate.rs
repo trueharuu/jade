@@ -226,12 +226,12 @@ impl Prepared {
         }
 
         // A fixed shuffle, so that the first queues tested are not alike.
-        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+        let mut rng = 0x9E37_79B9_7F4A_7C15u128;
         for i in (1..probe_order.len()).rev() {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            probe_order.swap(i, (rng % (i as u64 + 1)) as usize);
+            probe_order.swap(i, (rng % (i as u128 + 1)) as usize);
         }
 
         Self {
@@ -432,7 +432,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
 /// Solves the orders `codes` (sorted, unique, `k` pieces each) from `boards`
 /// with no hold. `win[i]` is set for the orders that reach a perfect clear. All
 /// `codes` share the prefix of length `depth`. `win` is zero at the start.
-fn expand(boards: &[u64], codes: &[u64], win: &mut [bool], depth: usize, k: usize) {
+fn expand(boards: &[u128], codes: &[u64], win: &mut [bool], depth: usize, k: usize) {
     let shift = 3 * (k - 1 - depth);
     let mut lo = 0;
     while lo < codes.len() {

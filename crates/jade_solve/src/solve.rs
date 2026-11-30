@@ -9,7 +9,9 @@ use jade_core::queue::CAP;
 use crate::rules::completes_goal;
 use crate::rules::outside_playfield;
 use crate::rules::is_pc_state;
+use crate::rules::is_terminal_goal;
 use crate::rules::pieces_to_goal;
+use crate::rules::PC_FULL_CELLS;
 use crate::rules::pruned;
 use crate::saves::Saves;
 use crate::saves::save_ok;
@@ -19,14 +21,15 @@ const CACHE_BITS: u32 = 14;
 const CACHE_LEN: usize = 1 << CACHE_BITS;
 /// A `Node` uses 48 bits. The upper 16 bits of a cache word hold the
 /// generation.
-const KEY_MASK: u64 = (1 << 48) - 1;
-const HASH_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
+const KEY_MASK: u128 = (1 << 48) - 1;
+const HASH_MUL: u128 = 0x9E37_79B9_7F4A_7C15;
 
 // These keep the paths that existed before the module split working for
 // callers outside the crate.
 pub use crate::moves::moves;
 pub use crate::rules::PC_2;
 pub use crate::rules::PC_4;
+pub use crate::rules::PC_FULL;
 
 /// Fixed data of one `reachable` call.
 struct Ctx<'a> {
@@ -34,7 +37,7 @@ struct Ctx<'a> {
     saves: Saves,
     hold: bool,
     /// Generation of this call, shifted into the upper 16 bits.
-    stamp: u64,
+    stamp: u128,
 }
 
 /// DFS solver. It owns a lossy cache of failed nodes. Use one per thread.
@@ -42,7 +45,10 @@ struct Ctx<'a> {
 /// The search stops at the first success. Every cached node is therefore a
 /// failed node, and no value is stored. A lost cache entry only costs time.
 pub struct Solver {
-    table: Box<[u64; CACHE_LEN]>,
+    #[cfg(not(feature = "six-line"))]
+    table: Box<[u128; CACHE_LEN]>,
+    #[cfg(feature = "six-line")]
+    seen_set: std::collections::HashSet<u128>,
     generation: u16,
 }
 
@@ -57,26 +63,32 @@ impl Solver {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            // The `try_into` cannot fail: the length is `CACHE_LEN`.
-            table: vec![0u64; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
+            #[cfg(not(feature = "six-line"))]
+            table: vec![0u128; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
+            #[cfg(feature = "six-line")]
+            seen_set: std::collections::HashSet::new(),
             generation: 0,
         }
     }
 
     /// Returns a new generation stamp. Generation 0 is never used: an empty
     /// slot (0) must not match any word. On wrap, the table is cleared.
-    fn next_stamp(&mut self) -> u64 {
+    fn next_stamp(&mut self) -> u128 {
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
+            #[cfg(not(feature = "six-line"))]
             self.table.fill(0);
+            #[cfg(feature = "six-line")]
+            self.seen_set.clear();
             self.generation = 1;
         }
-        u64::from(self.generation) << 48
+        u128::from(self.generation) << 48
     }
 
     /// Returns `true` if `word` is already cached. Otherwise stores it.
+    #[cfg(not(feature = "six-line"))]
     #[inline(always)]
-    fn seen(&mut self, word: u64) -> bool {
+    fn seen(&mut self, word: u128) -> bool {
         // The index is below `CACHE_LEN` by construction (top `CACHE_BITS`
         // bits).
         let i = ((word & KEY_MASK).wrapping_mul(HASH_MUL) >> (64 - CACHE_BITS)) as usize;
@@ -85,6 +97,17 @@ impl Solver {
             true
         } else {
             *slot = word;
+            false
+        }
+    }
+
+    #[cfg(feature = "six-line")]
+    #[inline(always)]
+    fn seen(&mut self, word: u128) -> bool {
+        if self.seen_set.contains(&word) {
+            true
+        } else {
+            self.seen_set.insert(word);
             false
         }
     }
@@ -115,7 +138,7 @@ impl Solver {
         if root.is_goal(saves, queue.first().copied()) {
             return true;
         }
-        if cells >= 40 || root.pruned() {
+        if cells >= PC_FULL_CELLS || root.pruned() {
             return false;
         }
 
@@ -210,11 +233,11 @@ impl Solver {
 
         // The last placement must fill exactly the 4 empty cells. A legal
         // placement elsewhere (for example above the playfield) does not count.
-        if cells == 40 {
+        if cells == PC_FULL_CELLS {
             if !save_ok(ctx.saves, hold, active) {
                 return false;
             }
-            return completes_goal(board, piece, PC_4);
+            return completes_goal(board, piece, PC_FULL);
         }
 
         // All children share these values. They are checked before `moves`,
@@ -254,6 +277,16 @@ impl Solver {
             #[cfg(not(feature = "six-line"))]
             if self.seen(child.0 | ctx.stamp) {
                 continue;
+            }
+            #[cfg(feature = "six-line")]
+            {
+                let key = child.board().0 as u128
+                    | ((child.hold().map_or(0u128, |p| p as u128 + 1)) << 60)
+                    | ((child.depth() as u128) << 64)
+                    | ((ctx.stamp as u128) << 68);
+                if self.seen(key) {
+                    continue;
+                }
             }
             if self.search(ctx, &child) {
                 return true;
@@ -299,7 +332,7 @@ pub fn reachable(board: Board, queue: &[Piece], saves: Saves, hold: bool) -> boo
 /// depth bits 44..48. Bits 48..64 are zero.
 #[repr(transparent)]
 #[cfg(not(feature = "six-line"))]
-pub struct Node(u64);
+pub struct Node(u128);
 
 #[cfg(not(feature = "six-line"))]
 impl Node {
@@ -307,10 +340,10 @@ impl Node {
     #[must_use]
     pub const fn new(board: Board, hold: Option<Piece>, depth: u8) -> Self {
         let hold = match hold {
-            Some(p) => p as u64 + 1,
+            Some(p) => p as u128 + 1,
             None => 0,
         };
-        let depth = depth as u64;
+        let depth = depth as u128;
         Node(board.0 | (hold << 40) | (depth << 44))
     }
 
@@ -349,7 +382,7 @@ impl Node {
     /// satisfies `save`.
     #[must_use]
     pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
-        is_pc_state(self.board()) && save_ok(save, self.hold(), active)
+        is_terminal_goal(self.board()) && save_ok(save, self.hold(), active)
     }
 }
 
@@ -398,6 +431,6 @@ impl Node {
     /// satisfies `save`.
     #[must_use]
     pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
-        is_pc_state(self.board()) && save_ok(save, self.hold(), active)
+        is_terminal_goal(self.board()) && save_ok(save, self.hold(), active)
     }
 }

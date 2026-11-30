@@ -69,7 +69,7 @@ struct Searcher<'a> {
     /// One reusable candidate buffer per ply. Avoids an allocation per node.
     pool: Vec<Vec<Candidate>>,
     /// Dominance memo: best accumulated score seen for a state.
-    memo: FxHashMap<u64, u32>,
+    memo: FxHashMap<(Board, Option<Piece>, usize, bool, u32), u32>,
 }
 
 /// Runs the search from a board that is already `clearshift`ed.
@@ -125,11 +125,7 @@ impl Searcher<'_> {
         // score cannot improve the result, because future score depends only on
         // the state, not on the accumulated score.
         let combo = node.score.combo.unwrap_or(15);
-        let key = node.board.0
-            | ((node.hold.map_or(0, |p| p as u64 + 1)) << 40)
-            | ((node.depth as u64) << 44)
-            | ((u64::from(node.score.b2b)) << 48)
-            | (u64::from(combo) << 49);
+        let key = (node.board, node.hold, node.depth, node.score.b2b, combo);
         if let Some(&prev) = self.memo.get(&key)
             && node.acc <= prev {
                 return;

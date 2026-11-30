@@ -19,7 +19,12 @@ pub fn parse_fumen(s: &str) -> Result<Board, String> {
     let page = f.pages[0].field;
     let mut board = Board::empty();
 
-    for (y, row) in page.iter().enumerate().take(4) {
+    #[cfg(feature = "six-line")]
+    let rows = 6;
+    #[cfg(not(feature = "six-line"))]
+    let rows = 4;
+
+    for (y, row) in page.iter().enumerate().take(rows) {
         for (x, _) in row.iter().enumerate().take(10) {
             if row[x] == CellColor::Empty {
                 continue;
@@ -52,7 +57,12 @@ pub fn join(fumens: &[&str]) -> String {
 pub fn encode_fumen(board: &Board) -> String {
     let mut f = Fumen::default();
     let p = f.add_page();
-    for y in 0..4 {
+    #[cfg(feature = "six-line")]
+    let rows = 6;
+    #[cfg(not(feature = "six-line"))]
+    let rows = 4;
+
+    for y in 0..rows {
         for x in 0..10 {
             if board.get(x, y) {
                 p.field[y as usize][x as usize] = CellColor::Grey;

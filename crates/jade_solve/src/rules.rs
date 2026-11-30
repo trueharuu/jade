@@ -65,7 +65,14 @@ pub const fn pruned(board: Board) -> bool {
 #[inline(always)]
 #[must_use]
 pub const fn outside_playfield(board: Board) -> bool {
-    board.0 >> 40 != 0
+    #[cfg(feature = "six-line")]
+    {
+        false
+    }
+    #[cfg(not(feature = "six-line"))]
+    {
+        board.0 >> 40 != 0
+    }
 }
 
 /// Returns how many pieces a board with `cells` filled cells needs to reach a

@@ -19,8 +19,8 @@ use crate::header::row_word;
 use crate::header::rows_below;
 
 /// A single, row-major, 10x6 bitboard.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Board(pub u64);
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub struct Board(pub u128);
 
 impl Board {
     /// Returns an empty [`Board`].
@@ -33,7 +33,7 @@ impl Board {
     /// Creates a [`Board`] from its raw 64-bit representation.
     #[inline]
     #[must_use]
-    pub const fn new(raw: u64) -> Self {
+    pub const fn new(raw: u128) -> Self {
         Self(raw)
     }
 
@@ -41,7 +41,7 @@ impl Board {
     #[inline]
     #[must_use]
     pub const fn lines(n: i32) -> Self {
-        let mut w = 0u64;
+        let mut w = 0u128;
         let mut row = 0;
         while row < n {
             w |= row_word(row);
@@ -77,9 +77,9 @@ impl Board {
         let out = if dx == 0 {
             v
         } else if dx > 0 {
-            v << dx as u64
+            v << dx as u128
         } else {
-            v >> (-dx) as u64
+            v >> (-dx) as u128
         } & dx_mask(dx);
 
         Self(out)
@@ -114,7 +114,7 @@ impl Board {
         //     (0..WIDTH).contains(&x) && (0..LINES).contains(&y),
         //     "out-of-bounds access to Board::get({x}, {y})"
         // );
-        let bit = 1u64 << (y * WIDTH + x) as u32;
+        let bit = 1u128 << (y * WIDTH + x) as u32;
         self.0 & bit != 0
     }
 
@@ -128,7 +128,7 @@ impl Board {
     /// Sets the cell `(x, y)` in lane `lane`.
     #[inline]
     pub const fn set(&mut self, x: i32, y: i32) {
-        self.0 |= 1u64 << (y * 10 + x) as u32;
+        self.0 |= 1u128 << (y * 10 + x) as u32;
     }
 
     /// Returns the occupied height of lane `lane`, or `0` if it is empty.
@@ -163,9 +163,9 @@ impl Board {
     #[inline]
     #[must_use]
     pub const fn has_isolated_cell(self) -> bool {
-        const FIELD: u64 = rows_below(PLAY_LINES);
-        const LEFT_WALL: u64 = col_mask(0) & FIELD;
-        const RIGHT_WALL: u64 = col_mask(9) & FIELD;
+        const FIELD: u128 = rows_below(PLAY_LINES);
+        const LEFT_WALL: u128 = col_mask(0) & FIELD;
+        const RIGHT_WALL: u128 = col_mask(9) & FIELD;
 
         let b = self.0 & FIELD;
 
@@ -207,22 +207,22 @@ impl Board {
     #[must_use]
     pub const fn has_imbalanced_split(self) -> bool {
         // Column 0 across the play-field rows.
-        const COL_0: u64 = col_mask(0) & rows_below(PLAY_LINES);
-        const COL_1: u64 = COL_0 << 1;
-        const COL_2: u64 = COL_0 << 2;
-        const COL_3: u64 = COL_0 << 3;
-        const COL_4: u64 = COL_0 << 4;
-        const COL_5: u64 = COL_0 << 5;
-        const COL_6: u64 = COL_0 << 6;
-        const COL_7: u64 = COL_0 << 7;
+        const COL_0: u128 = col_mask(0) & rows_below(PLAY_LINES);
+        const COL_1: u128 = COL_0 << 1;
+        const COL_2: u128 = COL_0 << 2;
+        const COL_3: u128 = COL_0 << 3;
+        const COL_4: u128 = COL_0 << 4;
+        const COL_5: u128 = COL_0 << 5;
+        const COL_6: u128 = COL_0 << 6;
+        const COL_7: u128 = COL_0 << 7;
 
-        const LEFT_1: u64 = COL_0 | COL_1;
-        const LEFT_2: u64 = LEFT_1 | COL_2;
-        const LEFT_3: u64 = LEFT_2 | COL_3;
-        const LEFT_4: u64 = LEFT_3 | COL_4;
-        const LEFT_5: u64 = LEFT_4 | COL_5;
-        const LEFT_6: u64 = LEFT_5 | COL_6;
-        const LEFT_7: u64 = LEFT_6 | COL_7;
+        const LEFT_1: u128 = COL_0 | COL_1;
+        const LEFT_2: u128 = LEFT_1 | COL_2;
+        const LEFT_3: u128 = LEFT_2 | COL_3;
+        const LEFT_4: u128 = LEFT_3 | COL_4;
+        const LEFT_5: u128 = LEFT_4 | COL_5;
+        const LEFT_6: u128 = LEFT_5 | COL_6;
+        const LEFT_7: u128 = LEFT_6 | COL_7;
 
         let b = self.0 & rows_below(PLAY_LINES);
 
@@ -268,64 +268,36 @@ impl Board {
     #[inline]
     #[must_use]
     pub const fn clearshift_with_count(self) -> (Self, i32) {
-        const ROW_MASK: u64 = 0x3FF;
+        const ROW_MASK: u128 = 0x3FF;
         const WIDTH_SHIFT: u32 = 10;
 
-        let b = self.0;
+        let mut total_filled = 0i32;
+        let mut i = 0;
+        while i < crate::header::LINES {
+            let row = (self.0 >> (i as u32 * WIDTH_SHIFT)) & ROW_MASK;
+            if row == ROW_MASK {
+                total_filled += 1;
+            }
+            i += 1;
+        }
 
-        let r0 = b & ROW_MASK;
-        let r1 = (b >> WIDTH_SHIFT) & ROW_MASK;
-        let r2 = (b >> (2 * WIDTH_SHIFT)) & ROW_MASK;
-        let r3 = (b >> (3 * WIDTH_SHIFT)) & ROW_MASK;
-        let r4 = (b >> (4 * WIDTH_SHIFT)) & ROW_MASK;
-        let r5 = (b >> (5 * WIDTH_SHIFT)) & ROW_MASK;
+        let mut out = 0u128;
+        let mut full_idx = 0u32;
+        let mut res_idx = total_filled as u32;
+        let mut i = 0;
+        while i < crate::header::LINES {
+            let row = (self.0 >> (i as u32 * WIDTH_SHIFT)) & ROW_MASK;
+            if row == ROW_MASK {
+                out |= ROW_MASK << (full_idx * WIDTH_SHIFT);
+                full_idx += 1;
+            } else {
+                out |= row << (res_idx * WIDTH_SHIFT);
+                res_idx += 1;
+            }
+            i += 1;
+        }
 
-        let f0 = (r0 == ROW_MASK) as u64;
-        let f1 = (r1 == ROW_MASK) as u64;
-        let f2 = (r2 == ROW_MASK) as u64;
-        let f3 = (r3 == ROW_MASK) as u64;
-        let f4 = (r4 == ROW_MASK) as u64;
-        let f5 = (r5 == ROW_MASK) as u64;
-
-        let total_filled = f0 + f1 + f2 + f3 + f4 + f5;
-
-        let nf0 = 1 - f0;
-        let nf1 = 1 - f1;
-        let nf2 = 1 - f2;
-        let nf3 = 1 - f3;
-        let nf4 = 1 - f4;
-        let nf5 = 1 - f5;
-
-        let p0_f = 0u32;
-        let p1_f = f0 as u32;
-        let p2_f = (f0 + f1) as u32;
-        let p3_f = (f0 + f1 + f2) as u32;
-        let p4_f = (f0 + f1 + f2 + f3) as u32;
-        let p5_f = (f0 + f1 + f2 + f3 + f4) as u32;
-
-        let p0_e = total_filled as u32;
-        let p1_e = (total_filled + nf0) as u32;
-        let p2_e = (total_filled + nf0 + nf1) as u32;
-        let p3_e = (total_filled + nf0 + nf1 + nf2) as u32;
-        let p4_e = (total_filled + nf0 + nf1 + nf2 + nf3) as u32;
-        let p5_e = (total_filled + nf0 + nf1 + nf2 + nf3 + nf4) as u32;
-
-        let mut out = 0u64;
-        out |= (ROW_MASK * f0) << (p0_f * WIDTH_SHIFT);
-        out |= (ROW_MASK * f1) << (p1_f * WIDTH_SHIFT);
-        out |= (ROW_MASK * f2) << (p2_f * WIDTH_SHIFT);
-        out |= (ROW_MASK * f3) << (p3_f * WIDTH_SHIFT);
-        out |= (ROW_MASK * f4) << (p4_f * WIDTH_SHIFT);
-        out |= (ROW_MASK * f5) << (p5_f * WIDTH_SHIFT);
-
-        out |= (r0 * nf0) << (p0_e * WIDTH_SHIFT);
-        out |= (r1 * nf1) << (p1_e * WIDTH_SHIFT);
-        out |= (r2 * nf2) << (p2_e * WIDTH_SHIFT);
-        out |= (r3 * nf3) << (p3_e * WIDTH_SHIFT);
-        out |= (r4 * nf4) << (p4_e * WIDTH_SHIFT);
-        out |= (r5 * nf5) << (p5_e * WIDTH_SHIFT);
-
-        (Self(out), total_filled as i32)
+        (Self(out), total_filled)
     }
 
     /// Number of full rows.
@@ -347,7 +319,7 @@ impl Board {
     #[inline]
     #[must_use]
     pub const fn has_full_row(self) -> bool {
-        const ROW: u64 = 0x3FF;
+        const ROW: u128 = 0x3FF;
         let b = self.0;
         (b & ROW) == ROW
             || ((b >> 10) & ROW) == ROW
@@ -476,8 +448,8 @@ impl Not for Board {
     }
 }
 
-impl From<u64> for Board {
-    fn from(value: u64) -> Self {
+impl From<u128> for Board {
+    fn from(value: u128) -> Self {
         Self(value)
     }
 }

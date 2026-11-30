@@ -6,8 +6,8 @@ use jade_core::piece::Piece;
 
 use crate::Saves;
 use crate::moves::moves;
-use crate::rules::PC_2;
-use crate::rules::PC_4;
+use crate::rules::PC_FULL;
+use crate::rules::PC_FULL_CELLS;
 use crate::rules::piece_from_index;
 use crate::saves::save_ok;
 
@@ -17,7 +17,7 @@ struct Target {
     /// Number of pieces to place from the start board.
     k: usize,
     /// Sorted codes of the orders that reach `goal` with no hold.
-    winners: Vec<u64>,
+    winners: Vec<u128>,
 }
 
 /// Counts the queues for which [`crate::solve::reachable`] returns `true`.
@@ -39,21 +39,12 @@ where
 
     let cells = board.0.count_ones();
     let mut targets: Vec<Target> = Vec::with_capacity(2);
-    if cells.is_multiple_of(4) {
-        if cells <= 40 {
-            targets.push(Target {
-                goal: PC_4,
-                k: ((40 - cells) / 4) as usize,
-                winners: Vec::new(),
-            });
-        }
-        if cells <= 20 {
-            targets.push(Target {
-                goal: PC_2,
-                k: ((20 - cells) / 4) as usize,
-                winners: Vec::new(),
-            });
-        }
+    if cells.is_multiple_of(4) && cells <= PC_FULL_CELLS {
+        targets.push(Target {
+            goal: PC_FULL,
+            k: ((PC_FULL_CELLS - cells) / 4) as usize,
+            winners: Vec::new(),
+        });
     }
 
     // Only the first `k + 1` pieces matter. `PC_4` has the largest `k`.
@@ -61,7 +52,7 @@ where
 
     // Group equal truncated queues. A key is (3 bits per piece, length).
     let mut total = 0u64;
-    let mut keys: Vec<(u64, u8)> = Vec::new();
+    let mut keys: Vec<(u128, u8)> = Vec::new();
     for q in queues {
         total += 1;
         if targets.is_empty() {
@@ -69,14 +60,14 @@ where
         }
         let q = q.as_ref();
         let n = q.len().min(keep);
-        let code = q[..n].iter().fold(0u64, |c, &p| (c << 3) | p as u64);
+        let code = q[..n].iter().fold(0u128, |c, &p| (c << 3) | p as u128);
         keys.push((code, n as u8));
     }
     if targets.is_empty() {
         return (0, total);
     }
     keys.sort_unstable();
-    let mut unique: Vec<((u64, u8), u64)> = Vec::new();
+    let mut unique: Vec<((u128, u8), u128)> = Vec::new();
     for key in keys {
         match unique.last_mut() {
             Some((last, count)) if *last == key => *count += 1,
@@ -87,7 +78,7 @@ where
     // Collect the orders that some schedule can produce, then solve them.
     for t in &mut targets {
         let (k, goal) = (t.k, t.goal);
-        let mut needed: Vec<u64> = unique
+        let mut needed: Vec<u128> = unique
             .iter()
             .flat_map(|&((code, n), _)| {
                 let mut buf = [Piece::T; 12];
@@ -119,14 +110,14 @@ where
                     save_ok(saves, left, None) && t.winners.binary_search(&order).is_ok()
                 })
             });
-            if ok { count } else { 0 }
+            if ok { count as u64 } else { 0 }
         })
         .sum();
     (successes, total)
 }
 
 /// Decodes a queue key into pieces.
-fn decode(code: u64, n: usize, buf: &mut [Piece; 12]) -> &[Piece] {
+fn decode(code: u128, n: usize, buf: &mut [Piece; 12]) -> &[Piece] {
     for (i, x) in buf.iter_mut().take(n).enumerate() {
         *x = piece_from_index(((code >> (3 * (n - 1 - i))) & 7) as u8);
     }
@@ -146,13 +137,13 @@ fn decode(code: u64, n: usize, buf: &mut [Piece; 12]) -> &[Piece] {
 /// with this and then searches boards. Both must keep the same options as
 /// `Solver::search`, which is why this is one function.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
+pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
     queue: &[Piece],
     k: usize,
     hold_on: bool,
     d: usize,
     hold: Option<Piece>,
-    code: u64,
+    code: u128,
     placed: usize,
     f: &mut F,
 ) -> bool {
@@ -176,7 +167,7 @@ pub(crate) fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
             hold_on,
             d,
             None,
-            (code << 3) | h as u64,
+            (code << 3) | h as u128,
             placed + 1,
             f,
         );
@@ -187,7 +178,7 @@ pub(crate) fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
         hold_on,
         d + 1,
         hold,
-        (code << 3) | active as u64,
+        (code << 3) | active as u128,
         placed + 1,
         f,
     ) {
@@ -205,7 +196,7 @@ pub(crate) fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
                     hold_on,
                     d + 1,
                     Some(active),
-                    (code << 3) | h as u64,
+                    (code << 3) | h as u128,
                     placed + 1,
                     f,
                 )
@@ -218,7 +209,7 @@ pub(crate) fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
                     hold_on,
                     d + 2,
                     Some(active),
-                    (code << 3) | queue[d + 1] as u64,
+                    (code << 3) | queue[d + 1] as u128,
                     placed + 1,
                     f,
                 )
@@ -233,7 +224,7 @@ const fn board_pruned(board: Board) -> bool {
 
 /// Returns the sorted subset of `codes` (orders of `k` pieces, sorted, unique)
 /// that reach `goal` from `board` with no hold.
-fn solve_orders(board: Board, goal: Board, k: usize, codes: &[u64]) -> Vec<u64> {
+fn solve_orders(board: Board, goal: Board, k: usize, codes: &[u128]) -> Vec<u128> {
     if codes.is_empty() {
         return Vec::new();
     }
@@ -253,8 +244,8 @@ fn solve_orders(board: Board, goal: Board, k: usize, codes: &[u64]) -> Vec<u64> 
 /// Returns the sorted, unique boards that result from placing `piece` on any of
 /// `boards`. Boards outside the playfield and boards that can never reach a
 /// goal are dropped.
-pub(crate) fn children(boards: &[u64], piece: Piece) -> Vec<u64> {
-    let mut next: Vec<u64> = Vec::new();
+pub(crate) fn children(boards: &[u128], piece: Piece) -> Vec<u128> {
+    let mut next: Vec<u128> = Vec::new();
     for &b in boards {
         let b = Board(b);
         for m in &moves::<false>(b, piece) {
@@ -285,9 +276,9 @@ const PAR_DEPTH: usize = 3;
 /// The child groups are independent. At shallow depths they run in parallel.
 /// Each group returns its own vector. The vectors join in group order, so the
 /// result stays sorted.
-fn expand(boards: &[u64], codes: &[u64], depth: usize, k: usize, goal: Board) -> Vec<u64> {
+fn expand(boards: &[u128], codes: &[u128], depth: usize, k: usize, goal: Board) -> Vec<u128> {
     let shift = 3 * (k - 1 - depth);
-    let digit = |c: u64| ((c >> shift) & 7) as u8;
+    let digit = |c: u128| ((c >> shift) & 7) as u8;
 
     // Contiguous ranges of codes that have the same next piece.
     let mut groups: Vec<(usize, usize)> = Vec::with_capacity(7);
@@ -302,7 +293,7 @@ fn expand(boards: &[u64], codes: &[u64], depth: usize, k: usize, goal: Board) ->
         lo = hi;
     }
 
-    let run = |&(a, b): &(usize, usize)| -> Vec<u64> {
+    let run = |&(a, b): &(usize, usize)| -> Vec<u128> {
         let piece = piece_from_index(digit(codes[a]));
 
         if depth + 1 == k {
@@ -338,9 +329,9 @@ fn expand(boards: &[u64], codes: &[u64], depth: usize, k: usize, goal: Board) ->
 /// Returns whether placing `piece` on `board` reaches `goal`.
 #[inline(always)]
 fn completes(board: Board, piece: Piece, goal: Board) -> bool {
-    if goal == PC_4 {
+    if goal == PC_FULL {
         // The placement must fill exactly the 4 empty cells.
-        let need = Board(PC_4.0 & !board.0);
+        let need = Board(PC_FULL.0 & !board.0);
         moves::<false>(board, piece)
             .iter()
             .any(|m| m.mask() == need)

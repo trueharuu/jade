@@ -77,8 +77,7 @@ pub fn main() {
 
                 let b = parse_fumen(&u).unwrap();
 
-                let (n, d) =
-                    jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true);
+                let (n, d) = jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true);
 
                 println!("{u}\t{missing}\t{name}\t=FUMEN(\"{u}\")\t=TRUE\t={n}/{d}");
             }

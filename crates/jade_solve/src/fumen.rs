@@ -142,6 +142,54 @@ use jade_core::rotation::Rotation;
 const WIDTH: i32 = 10;
 const HEIGHT: i32 = 23;
 
+#[derive(Clone, Copy)]
+struct EncodedFieldXFill {
+    field: [[CellColor; 10]; 23],
+}
+
+impl EncodedFieldXFill {
+    fn from_page(field: &[[CellColor; 10]; 23]) -> Self {
+        Self { field: *field }
+    }
+    fn at(&self, x: usize, y: usize) -> CellColor {
+        self.field[y][x]
+    }
+    fn set(&mut self, x: usize, y: usize, c: CellColor) {
+        self.field[y][x] = c;
+    }
+    fn unset(&mut self, x: usize, y: usize) {
+        self.field[y][x] = CellColor::Empty;
+    }
+}
+
+fn count_pieces(field: &EncodedFieldXFill) -> i32 {
+    let mut freq = [0u8; 7];
+    let mut count = 0;
+    for y in 0..23 {
+        for x in 0..10 {
+            let c = field.field[y][x];
+            let idx = match c {
+                CellColor::T => 0,
+                CellColor::I => 1,
+                CellColor::L => 2,
+                CellColor::O => 3,
+                CellColor::Z => 4,
+                CellColor::J => 5,
+                CellColor::S => 6,
+                _ => continue,
+            };
+            freq[idx] += 1;
+            count += (freq[idx] / 4) as i32;
+            freq[idx] %= 4;
+        }
+    }
+    if freq.iter().all(|v| *v == 0) {
+        count
+    } else {
+        -1
+    }
+}
+
 /// Unglues a glued fumen.
 ///
 /// Returns the fumen with all pieces drawn onto the field of the first page.

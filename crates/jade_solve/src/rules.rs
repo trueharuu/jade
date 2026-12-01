@@ -20,12 +20,14 @@ pub const PC_6: Board = Board::lines(6);
 /// The full goal board for this build.
 #[cfg(feature = "six-line")]
 pub const PC_FULL: Board = Board::lines(6);
+/// The full goal board for this build.
 #[cfg(not(feature = "six-line"))]
 pub const PC_FULL: Board = Board::lines(4);
 
 /// Cell count of the full goal board.
 #[cfg(feature = "six-line")]
 pub const PC_FULL_CELLS: u32 = 60;
+/// Cell count of the full goal board.
 #[cfg(not(feature = "six-line"))]
 pub const PC_FULL_CELLS: u32 = 40;
 
@@ -117,6 +119,7 @@ pub fn completes_goal(board: Board, piece: Piece, goal: Board) -> bool {
 ///
 /// Only the full playfield counts. In the default build this is `PC_4`; in the
 /// six-line build this is `PC_6`. Intermediate clears do not count as goals.
+#[must_use]
 pub fn is_pc_state(board: Board) -> bool {
     is_terminal_goal(board)
 }

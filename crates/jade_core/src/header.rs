@@ -9,11 +9,13 @@ pub const WIDTH: i32 = 10;
 /// Board height.
 #[cfg(feature = "six-line")]
 pub const LINES: i32 = 8;
+/// Board height.
 #[cfg(not(feature = "six-line"))]
 pub const LINES: i32 = 6;
 /// Bit count.
 #[cfg(feature = "six-line")]
 pub const BITS: u32 = 80;
+/// Bit count.
 #[cfg(not(feature = "six-line"))]
 pub const BITS: u32 = 60;
 /// Full board mask.
@@ -22,6 +24,7 @@ pub const MASK: u128 = (1u128 << BITS) - 1;
 /// Rows of the play field. The rows above it are a piece movement margin.
 #[cfg(feature = "six-line")]
 pub const PLAY_LINES: i32 = 6;
+/// Rows of the play field. The rows above it are a piece movement margin.
 #[cfg(not(feature = "six-line"))]
 pub const PLAY_LINES: i32 = 4;
 

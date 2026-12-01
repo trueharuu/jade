@@ -15,12 +15,16 @@ use crate::rules::pruned;
 use crate::saves::Saves;
 use crate::saves::save_ok;
 
+#[cfg(not(feature = "six-line"))]
 /// Failure cache size is `2^CACHE_BITS` words (128 KB at 14 bits).
 const CACHE_BITS: u32 = 14;
+#[cfg(not(feature = "six-line"))]
 const CACHE_LEN: usize = 1 << CACHE_BITS;
+#[cfg(not(feature = "six-line"))]
 /// A `Node` uses 48 bits. The upper 16 bits of a cache word hold the
 /// generation.
 const KEY_MASK: u128 = (1 << 48) - 1;
+#[cfg(not(feature = "six-line"))]
 const HASH_MUL: u128 = 0x9E37_79B9_7F4A_7C15;
 
 // These keep the paths that existed before the module split working for
@@ -279,10 +283,10 @@ impl Solver {
             }
             #[cfg(feature = "six-line")]
             {
-                let key = child.board().0 as u128
-                    | ((child.hold().map_or(0u128, |p| p as u128 + 1)) << 60)
-                    | ((child.depth() as u128) << 64)
-                    | ((ctx.stamp as u128) << 68);
+                let key = child.board().0
+                    | (child.hold().map_or(0u128, |p| u128::from(p as u8) + 1) << 60)
+                    | (u128::from(child.depth()) << 64)
+                    | (ctx.stamp << 68);
                 if self.seen(key) {
                     continue;
                 }
@@ -387,6 +391,7 @@ impl Node {
 
 #[cfg(feature = "six-line")]
 #[derive(Clone, Copy)]
+/// A node in the six-line search tree.
 pub struct Node {
     board: Board,
     hold: Option<Piece>,

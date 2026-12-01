@@ -145,10 +145,15 @@ const HEIGHT: i32 = 23;
 /// Options for [`glue`].
 #[derive(Clone, Debug)]
 pub struct GlueOptions {
+    /// Maximum number of solutions to return.
     pub solution_limit: i32,
+    /// Piece order for the glue operation.
     pub order: String,
+    /// Hold piece behavior.
     pub hold: i32,
+    /// Whether SRS 180 kicks are allowed.
     pub srs180: bool,
+    /// Whether floating pieces are allowed.
     pub floating_pieces: bool,
 }
 
@@ -165,7 +170,7 @@ impl Default for GlueOptions {
 }
 
 /// Glues a fumen into one or more glued fumens.
-pub fn glue(fumen: &str, options: GlueOptions) -> Result<Vec<String>, String> {
+pub fn glue(fumen: &str, options: &GlueOptions) -> Result<Vec<String>, String> {
     let decoded = Fumen::decode(fumen).map_err(|e| e.to_string())?;
 
     // Validate order.
@@ -257,7 +262,7 @@ pub fn glue(fumen: &str, options: GlueOptions) -> Result<Vec<String>, String> {
 }
 
 /// Alias matching the TypeScript export name.
-pub fn glue_fumen(fumen: &str, options: GlueOptions) -> Result<Vec<String>, String> {
+pub fn glue_fumen(fumen: &str, options: &GlueOptions) -> Result<Vec<String>, String> {
     glue(fumen, options)
 }
 
@@ -319,13 +324,6 @@ pub fn unglue(f: &str) -> Result<String, String> {
 
     Ok(out.encode())
 }
-
-/// Returns the row that a mino ends up at, undoing the line clears that
-/// happened below it.
-///
-/// A cleared row shifts every mino above it down by one. Unglue does not
-/// clear the rows, so the shift must be reversed for each row that a
-/// previous piece completed below `y`.
 
 /// Returns the rows of `rows_modified` that are complete.
 fn find_line_clears_board(field: &[[CellColor; 10]; 23], rows_modified: u32) -> u32 {
@@ -436,7 +434,6 @@ const PM_O: [[(i32, i32); 4]; 1] = [[(0, 0), (0, 1), (1, 1), (1, 0)]];
 
 const fn piece_rotations(piece: u8) -> &'static [[(i32, i32); 4]] {
     match piece {
-        M_T => &PM_T,
         M_I => &PM_I,
         M_L => &PM_L,
         M_J => &PM_J,
@@ -513,13 +510,6 @@ impl EncodedFieldXFill {
         false
     }
 
-    const fn copy(&self) -> Self {
-        Self {
-            field: self.field,
-            height: self.height,
-        }
-    }
-
     fn to_field(&self) -> [[CellColor; 10]; 23] {
         let mut out = [[CellColor::Empty; 10]; 23];
         for y in 0..23usize {
@@ -580,7 +570,6 @@ const fn mino_to_cell(m: u8) -> CellColor {
 
 const fn mino_to_piece_type(m: u8) -> PieceType {
     match m {
-        M_T => PieceType::T,
         M_I => PieceType::I,
         M_L => PieceType::L,
         M_J => PieceType::J,
@@ -627,15 +616,15 @@ fn minos_positions(x: i32, y: i32, piece: u8, rotation: u8) -> i64 {
     let center_index = (rotation as usize) / rots.len();
     let (bx, by) = offsets[center_index];
     let mut minos: i64 = 0;
-    for (dx, dy) in offsets.iter() {
+    for &(dx, dy) in offsets {
         let nx = x + dx - bx;
         let ny = y + dy - by;
-        if nx < 0 || nx >= 10 || ny < 0 || ny >= 23 {
+        if !(0..10).contains(&nx) || !(0..23).contains(&ny) {
             return -1;
         }
         let monomino = (nx << 5) | ny;
         minos *= POS_SHIFT;
-        minos += monomino as i64;
+        minos += i64::from(monomino);
     }
     minos
 }
@@ -704,14 +693,6 @@ const fn op_set_y(op: i32, y: i32) -> i32 {
 
 const fn abs_update(op: i32, abs_y: i32) -> i32 {
     (abs_y << 14) | (op & 0x3fff)
-}
-
-const fn abs_get_abs_y(ct: i32) -> i32 {
-    (ct >> 14) & 0x1f
-}
-
-const fn abs_strip_y(ct: i32) -> i32 {
-    ct >> 5
 }
 
 const fn abs_decode(ct: i32) -> (u8, u8, i32, i32) {
@@ -844,18 +825,18 @@ fn get_new_start(
         return (x, y);
     }
     // J hanging from left
-    if blx >= 1 {
-        if field_at(field, blx - 1, bly - 1) == M_J && field_at(field, blx, bly + 1) == M_J {
-            return (blx - 1, bly - 1);
-        }
+    if blx >= 1
+        && field_at(field, blx - 1, bly - 1) == M_J
+        && field_at(field, blx, bly + 1) == M_J
+    {
+        return (blx - 1, bly - 1);
     }
     // L hanging from right
-    if rm_pos.0 < 9 {
-        if field_at(field, rm_pos.0 + 1, rm_pos.1 - 1) == M_L
-            && field_at(field, rm_pos.0, rm_pos.1 + 1) == M_L
-        {
-            return (rm_pos.0 + 1, rm_pos.1 - 1);
-        }
+    if rm_pos.0 < 9
+        && field_at(field, rm_pos.0 + 1, rm_pos.1 - 1) == M_L
+        && field_at(field, rm_pos.0, rm_pos.1 + 1) == M_L
+    {
+        return (rm_pos.0 + 1, rm_pos.1 - 1);
     }
     // L or S hanging from left
     if blx >= 2 {
@@ -889,7 +870,7 @@ fn find_colored_mino(
     x0: i32,
     y0: i32,
     field: &EncodedFieldXFill,
-    order: &Option<Vec<u8>>,
+    order: Option<&[u8]>,
     hold: i32,
 ) -> Option<(i32, i32, i32)> {
     let height = field.get_height() as i32;
@@ -984,12 +965,10 @@ fn count_pieces(field: &EncodedFieldXFill) -> i32 {
     for y in 0..height {
         for x in 0..10 {
             let c = field.at(x, y);
-            if is_mino_piece(c) {
-                if (c as usize) < freq.len() {
-                    freq[c as usize] += 1;
-                    count += (freq[c as usize] / 4) as i32;
-                    freq[c as usize] %= 4;
-                }
+            if is_mino_piece(c) && (c as usize) < freq.len() {
+                freq[c as usize] += 1;
+                count += i32::from(freq[c as usize] / 4);
+                freq[c as usize] %= 4;
             }
         }
     }
@@ -1015,7 +994,7 @@ fn place_piece(field: &mut EncodedFieldXFill, minos: i64) -> u32 {
 
 fn duplicate_glue(array: &[i32], arrays: &[Vec<i32>]) -> bool {
     let stripped: Vec<i32> = array.iter().map(|&op| op >> 5).collect();
-    let set: std::collections::HashSet<i32> = stripped.iter().cloned().collect();
+    let set: std::collections::HashSet<i32> = stripped.iter().copied().collect();
     for arr in arrays {
         if array.len() != arr.len() {
             return false;
@@ -1078,7 +1057,7 @@ fn glue_search(
             order,
         } = state;
 
-        let colored = find_colored_mino(x0, y0, &field, &order, hold);
+        let colored = find_colored_mino(x0, y0, &field, order.as_deref(), hold);
         if colored.is_none() {
             continue;
         }
@@ -1135,10 +1114,11 @@ fn glue_search(
             }
 
             let mut new_order = order.clone();
-            if let Some(ref mut o) = new_order {
-                if order_index >= 0 && (order_index as usize) < o.len() {
-                    o.remove(order_index as usize);
-                }
+            if let Some(ref mut o) = new_order
+                && order_index >= 0
+                && (order_index as usize) < o.len()
+            {
+                o.remove(order_index as usize);
             }
 
             let mut new_ops = operations.clone();
@@ -1169,10 +1149,13 @@ fn check_collision(field: &EncodedFieldXFill, operation: i32) -> bool {
     let mut tmp = minos;
     while tmp > 0 {
         let pos = get_mino(tmp);
-        if pos.0 >= 0 && pos.0 < 10 && pos.1 >= 0 && pos.1 < field.get_height() as i32 {
-            if field.at(pos.0 as usize, pos.1 as usize) == M_X {
-                return true;
-            }
+        if pos.0 >= 0
+            && pos.0 < 10
+            && pos.1 >= 0
+            && pos.1 < field.get_height() as i32
+            && field.at(pos.0 as usize, pos.1 as usize) == M_X
+        {
+            return true;
         }
         tmp = next_mino(tmp);
     }
@@ -1284,9 +1267,12 @@ fn gen_kick_table(
     table
 }
 
-fn kick_tables() -> &'static Vec<Vec<Vec<Vec<(i32, i32)>>>> {
+type Kick = (i32, i32);
+type KickTable = Vec<Vec<Vec<Vec<Kick>>>>;
+
+fn kick_tables() -> &'static KickTable {
     use std::sync::OnceLock;
-    static CACHE: OnceLock<Vec<Vec<Vec<Vec<(i32, i32)>>>>> = OnceLock::new();
+    static CACHE: OnceLock<KickTable> = OnceLock::new();
     CACHE.get_or_init(|| {
         let t2x3 = gen_kick_table(&offsets_2x3(), &offsets_180_2x3());
         let t1x4 = gen_kick_table(&offsets_1x4(), &offsets_180_1x4());
@@ -1357,9 +1343,9 @@ fn check_srs180(field: &EncodedFieldXFill, operation: i32) -> bool {
         let ccw = (curr_rot + 3) & 3;
         let r180 = (curr_rot + 2) & 3;
 
-        let mut n3 = base | ((cw as i32) << 9);
-        let mut n4 = base | ((ccw as i32) << 9);
-        let mut n5 = base | ((r180 as i32) << 9);
+        let mut n3 = base | (i32::from(cw) << 9);
+        let mut n4 = base | (i32::from(ccw) << 9);
+        let mut n5 = base | (i32::from(r180) << 9);
 
         n3 = kick(field, n3, curr_rot, cw);
         n4 = kick(field, n4, curr_rot, ccw);
@@ -1377,10 +1363,8 @@ fn check_srs180(field: &EncodedFieldXFill, operation: i32) -> bool {
             if neighbor == operation {
                 return true;
             }
-            if !get_set_visited(neighbor) {
-                if i >= 3 || !check_collision(field, neighbor) {
-                    queue.push_back(neighbor);
-                }
+            if !get_set_visited(neighbor) && (i >= 3 || !check_collision(field, neighbor)) {
+                queue.push_back(neighbor);
             }
         }
     }

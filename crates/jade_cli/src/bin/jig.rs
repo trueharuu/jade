@@ -85,7 +85,7 @@ pub fn main() {
 
                 let gluable = glue(
                     &u,
-                    jade_solve::GlueOptions {
+                    &jade_solve::GlueOptions {
                         solution_limit: 1,
                         order: String::new(),
                         hold: 1,

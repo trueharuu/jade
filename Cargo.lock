@@ -177,6 +177,10 @@ name = "jade_core"
 version = "0.1.0"
 
 [[package]]
+name = "jade_graph"
+version = "0.1.0"
+
+[[package]]
 name = "jade_nav"
 version = "0.1.0"
 dependencies = [

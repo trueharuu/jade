@@ -1,11 +1,7 @@
 //! Sandbox.
 
-use jade_core::piece::Piece;
-use jade_core::render;
 use jade_core::spin::Spin;
-use jade_nav::fast;
 use jade_score::event::Event;
-use jade_solve::parse_fumen;
 
 /// Main.
 pub fn main() {

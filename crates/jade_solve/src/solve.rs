@@ -23,9 +23,9 @@ const CACHE_LEN: usize = 1 << CACHE_BITS;
 #[cfg(not(feature = "six-line"))]
 /// A `Node` uses 48 bits. The upper 16 bits of a cache word hold the
 /// generation.
-const KEY_MASK: u128 = (1 << 48) - 1;
+const KEY_MASK: u64 = (1 << 48) - 1;
 #[cfg(not(feature = "six-line"))]
-const HASH_MUL: u128 = 0x9E37_79B9_7F4A_7C15;
+const HASH_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
 
 // These keep the paths that existed before the module split working for
 // callers outside the crate.
@@ -40,7 +40,7 @@ struct Ctx<'a> {
     saves: Saves,
     hold: bool,
     /// Generation of this call, shifted into the upper 16 bits.
-    stamp: u128,
+    stamp: u64,
 }
 
 /// DFS solver. It owns a lossy cache of failed nodes. Use one per thread.
@@ -49,7 +49,7 @@ struct Ctx<'a> {
 /// failed node, and no value is stored. A lost cache entry only costs time.
 pub struct Solver {
     #[cfg(not(feature = "six-line"))]
-    table: Box<[u128; CACHE_LEN]>,
+    table: Box<[u64; CACHE_LEN]>,
     #[cfg(feature = "six-line")]
     seen_set: std::collections::HashSet<u128>,
     generation: u16,
@@ -67,7 +67,7 @@ impl Solver {
     pub fn new() -> Self {
         Self {
             #[cfg(not(feature = "six-line"))]
-            table: vec![0u128; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
+            table: vec![0u64; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
             #[cfg(feature = "six-line")]
             seen_set: std::collections::HashSet::new(),
             generation: 0,
@@ -76,7 +76,7 @@ impl Solver {
 
     /// Returns a new generation stamp. Generation 0 is never used: an empty
     /// slot (0) must not match any word. On wrap, the table is cleared.
-    fn next_stamp(&mut self) -> u128 {
+    fn next_stamp(&mut self) -> u64 {
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
             #[cfg(not(feature = "six-line"))]
@@ -85,13 +85,13 @@ impl Solver {
             self.seen_set.clear();
             self.generation = 1;
         }
-        u128::from(self.generation) << 48
+        u64::from(self.generation) << 48
     }
 
     /// Returns `true` if `word` is already cached. Otherwise stores it.
     #[cfg(not(feature = "six-line"))]
     #[inline(always)]
-    fn seen(&mut self, word: u128) -> bool {
+    fn seen(&mut self, word: u64) -> bool {
         // The index is below `CACHE_LEN` by construction (top `CACHE_BITS`
         // bits).
         let i = ((word & KEY_MASK).wrapping_mul(HASH_MUL) >> (64 - CACHE_BITS)) as usize;
@@ -278,7 +278,7 @@ impl Solver {
                 continue;
             }
             #[cfg(not(feature = "six-line"))]
-            if self.seen(child.0 | ctx.stamp) {
+            if self.seen(child.0 as u64 | ctx.stamp) {
                 continue;
             }
             #[cfg(feature = "six-line")]
@@ -286,7 +286,7 @@ impl Solver {
                 let key = child.board().0
                     | (child.hold().map_or(0u128, |p| u128::from(p as u8) + 1) << 60)
                     | (u128::from(child.depth()) << 64)
-                    | (ctx.stamp << 68);
+                    | (u128::from(ctx.stamp >> 48) << 68);
                 if self.seen(key) {
                     continue;
                 }

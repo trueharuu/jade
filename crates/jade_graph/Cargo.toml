@@ -1,0 +1,15 @@
+[package]
+name = "jade_graph"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+jade_core = { version = "0.1.0", path = "../jade_core" }
+jade_nav = { version = "0.1.0", path = "../jade_nav" }
+rayon = "1.12.0"
+
+[features]
+six-line = ["jade_core/six-line", "jade_nav/six-line"]
+
+[lints]
+workspace = true

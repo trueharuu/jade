@@ -4,7 +4,6 @@ use std::time::Duration;
 use jade_core::board::Board;
 use jade_core::header::MASK;
 use jade_core::header::PLAY_LINES;
-use jade_core::list::List;
 use jade_core::piece::Piece;
 
 use rayon::iter::ParallelIterator;
@@ -20,22 +19,21 @@ pub const MAX_PIECES: usize = 15;
 pub const MAX_PIECES: usize = 10;
 
 const SHARDS: usize = 1 << 12;
-const PREDS: usize = 1 << 6;
 
 #[must_use]
 pub fn compute() -> Vec<Board> {
-    let mut stages: Vec<FrozenMap<List<u64, PREDS>>> = Vec::with_capacity(MAX_PIECES + 1);
+    let mut stages: Vec<FrozenMap<Vec<u64>>> = Vec::with_capacity(MAX_PIECES + 1);
 
-    let first = ShardedMap::<List<u64, PREDS>, SHARDS>::new();
+    let first = ShardedMap::<Vec<u64>, SHARDS>::new();
     first
         .shard(key(Board::empty()))
         .lock()
-        .insert(key(Board::empty()), List::new());
+        .insert(key(Board::empty()), Vec::new());
     stages.push(first.freeze());
 
     for iter in 1..=MAX_PIECES {
         let prev = &stages[iter - 1];
-        let next = ShardedMap::<List<u64, PREDS>, SHARDS>::new();
+        let next = ShardedMap::<Vec<u64>, SHARDS>::new();
         let total = prev.len();
         let counter = Counter::new();
 
@@ -95,7 +93,7 @@ pub fn compute() -> Vec<Board> {
             let Some(preds) = stage.get(board) else {
                 return;
             };
-            for &pred in preds.as_slice() {
+            for &pred in preds {
                 next_work.shard(pred).lock().insert(pred, ());
             }
         });

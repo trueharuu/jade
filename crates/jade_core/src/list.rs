@@ -91,15 +91,6 @@ impl<T, const N: usize> List<T, N> {
         unsafe { std::slice::from_raw_parts(self.data.as_ptr().cast::<T>(), self.len) }
     }
 
-    /// True when item is present.
-    #[must_use]
-    pub fn contains(&self, value: &T) -> bool
-    where
-        T: PartialEq,
-    {
-        self.as_slice().contains(value)
-    }
-
     /// Remove last item.
     pub const fn pop(&mut self) -> Option<T> {
         if self.len == 0 {

@@ -15,6 +15,3 @@ six-line = ["jade_core/six-line", "jade_nav/six-line"]
 
 [lints]
 workspace = true
-
-[profile.release]
-panic = "abort"

@@ -1,10 +1,14 @@
 //! Jig.
 
+use std::collections::HashSet;
+
 use fumen::CellColor;
 use fumen::Fumen;
 use jade_core::piece::Piece;
 use jade_pattern::Pattern;
+use jade_score::Options;
 use jade_solve::Saves;
+use jade_solve::glue;
 use jade_solve::parse_fumen;
 
 /// Main.
@@ -35,6 +39,8 @@ pub fn main() {
             "v115@ChwwzhEexwQ4hlRpi0BtR4glRpBeg0wwBtQ4glJeAg?H",
         ),
     ];
+
+    let mut seen = HashSet::new();
 
     for i in 0..=4 {
         for missing in Pattern::parse(&format!("*c{i}")).unwrap().expand() {
@@ -77,9 +83,36 @@ pub fn main() {
 
                 let b = parse_fumen(&u).unwrap();
 
-                let (n, d) = jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true);
+                let gluable = glue(
+                    &u,
+                    jade_solve::GlueOptions {
+                        solution_limit: 1,
+                        order: String::new(),
+                        hold: 1,
+                        srs180: false,
+                        floating_pieces: false,
+                    },
+                )
+                .unwrap();
 
-                println!("{u}\t{missing}\t{name}\t=FUMEN(\"{u}\")\t=TRUE\t={n}/{d}");
+                let (n, d) = jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true);
+                let is_dupe = !seen.insert(missing);
+
+                // println!("{u} {sol}");
+
+                // get score with partial mode
+                let mut opts = Options::new(Saves::empty(), true);
+                opts.partial = true;
+                let score_total: u64 = sol
+                    .expand()
+                    .iter()
+                    .map(|q| opts.best(b, q.as_slice()).map_or(0, |r| u64::from(r.score)))
+                    .sum();
+
+                println!(
+                    "{u}\t{missing}\t{name}\t=FUMEN(\"{u}\")\t={}\t={n}/{d}\t={is_dupe}\t={score_total}/{d}\t'{sol}",
+                    !gluable.is_empty()
+                );
             }
         }
     }

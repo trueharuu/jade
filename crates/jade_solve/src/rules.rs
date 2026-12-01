@@ -113,16 +113,12 @@ pub fn completes_goal(board: Board, piece: Piece, goal: Board) -> bool {
     }
 }
 
-/// Returns whether `board` is a recognized perfect-clear state.
+/// Returns whether `board` is a recognized perfect-clear goal.
+///
+/// Only the full playfield counts. In the default build this is `PC_4`; in the
+/// six-line build this is `PC_6`. Intermediate clears do not count as goals.
 pub fn is_pc_state(board: Board) -> bool {
-    #[cfg(feature = "six-line")]
-    {
-        board == PC_2 || board == PC_4 || board == PC_6
-    }
-    #[cfg(not(feature = "six-line"))]
-    {
-        board == PC_2 || board == PC_4
-    }
+    is_terminal_goal(board)
 }
 
 /// Returns whether `board` is the terminating goal for this build.

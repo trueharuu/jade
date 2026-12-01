@@ -24,11 +24,10 @@ Add support for a six-row playfield perfect clear (`PC_6`, 60 cells) to Jade, ga
 
 ## PC states and terminating goals
 
-- **Recognized PC states**: `PC_2`, and `PC_4` in six-line mode. Reaching one sets `pc = true` and awards the PC bonus.
-- **Terminating goals**: `PC_4` in the default build, `PC_6` in the six-line build.
-- `solve::reachable` stops only at a terminating goal.
-- `score::search` records a candidate on any recognized PC state, clears the board, and continues if pieces remain. This allows 2L+4L or 4L+2L chains.
-- `Event::pc` uses the recognized-state predicate, not the terminating-goal predicate.
+- **Recognized PC goals**: `PC_4` in the default build, `PC_6` in the six-line build. Reaching one sets `pc = true` and awards the PC bonus.
+- `solve::reachable` stops only at the full goal.
+- `score::search` records a candidate on the full goal, clears the board, and continues if pieces remain.
+- `Event::pc` uses the full-goal predicate.
 
 ## Design
 
@@ -81,9 +80,9 @@ Gate six-line-specific code with `#[cfg(feature = "six-line")]`.
 
 - `score.rs`: `PC_CELLS` becomes the terminating-goal cell count.
 - `search.rs`: replace `is_goal_board` with `is_pc_state` and `is_terminal_goal`.
-  - `is_pc_state`: `PC_2`, and `PC_4` in six-line mode.
+  - `is_pc_state`: `PC_4` in the default build, `PC_6` in six-line mode.
   - `is_terminal_goal`: `PC_4` (default) or `PC_6` (six-line).
-- On a recognized PC state, record the candidate, apply `clearshift`, and continue if pieces remain.
+- On the full goal, record the candidate, clear the board, and continue if pieces remain.
 - Replace hardcoded `40` with the terminating-goal cell count.
 
 ### OQB and navigation

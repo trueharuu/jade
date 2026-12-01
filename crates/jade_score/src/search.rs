@@ -24,9 +24,6 @@ use super::score::CELLS_PER_PIECE;
 use super::score::PC_CELLS;
 use super::score::ScoreState;
 
-/// Cells in the 2-line goal board.
-const PC_2_CELLS: u32 = 20;
-
 /// One search position.
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -109,10 +106,12 @@ impl Searcher<'_> {
             && save_ok(saves, node.hold, self.queue.get(node.depth).copied())
         {
             self.record(node.acc);
-            let cleared = node.board.clearshift();
             if node.depth < self.queue.len() || node.hold.is_some() {
                 let mut next = node;
-                next.board = cleared;
+                // A recognized PC board contains only full rows. Clearing them
+                // leaves an empty playfield. `clearshift` does not remove full
+                // rows, so using it here would recurse on the same board.
+                next.board = Board::empty();
                 self.search(next);
             }
             return;
@@ -220,8 +219,7 @@ impl Searcher<'_> {
         let extra = usize::from(!saves.is_empty() && hold_after.is_none());
         let in_hold = usize::from(hold_after.is_some());
         let can_continue = self.queue.len().saturating_sub(depth_after) + in_hold >= k + extra;
-        let goal_possible =
-            save && (cells_after == PC_2_CELLS || cells_after == 40 || cells_after == PC_CELLS);
+        let goal_possible = save && cells_after == PC_CELLS;
 
         if !can_continue && !goal_possible && !self.opts.partial {
             return false;
@@ -259,7 +257,7 @@ impl Searcher<'_> {
         cands.sort_by_key(|c| Reverse(c.score));
 
         if cands.is_empty() {
-            eprintln!("DEBUG no cands ply={ply}");
+            // eprintln!("DEBUG no cands ply={ply}");
             self.pool[ply] = cands;
             return false;
         }

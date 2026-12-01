@@ -215,6 +215,9 @@ pub enum Command {
         /// Starting field.
         #[arg(short, long)]
         field: Option<String>,
+        /// Stop when only enough pieces to fill the field are known.
+        #[arg(long)]
+        strict: bool,
         /// Enable partial scoring for suffixes that do not perfect clear.
         #[arg(long)]
         partial: bool,
@@ -652,6 +655,7 @@ pub fn main() {
             pattern: queue,
             bag,
             field,
+            strict,
             partial,
         } => {
             let field = parse_board(field.as_deref());
@@ -663,7 +667,7 @@ pub fn main() {
                 queue.pop_front();
                 Some(h)
             };
-            let tree = jade_oqb::oqb(field, queue, bag, hold, partial);
+            let tree = jade_oqb::oqb(field, queue, bag, hold, strict, partial);
             println!("{}", tree.to_indented_string(field));
         }
     }

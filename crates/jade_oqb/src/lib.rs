@@ -23,7 +23,11 @@ use crate::search::DecisionSearch;
 /// Cutoffs.
 #[must_use]
 pub fn cutoffs(placed: usize, see: usize, bag: Bag) -> Vec<u64> {
-    let count = (12 - placed as isize - see as isize).max(1) as usize;
+    // Each level consumes one visible piece and reveals one bag piece. The
+    // suffix can finish after `CAP - placed - see` levels, because `CAP` is
+    // the goal piece count plus the hold. Add one level for the root cutoff.
+    // `CAP` is 11 in a four-row build and 16 in a six-row build.
+    let count = (CAP + 1).saturating_sub(placed + see).max(1);
     let mut cutoffs = vec![0u64; count];
     *cutoffs.last_mut().expect("at least one cutoff") = 1;
 
@@ -63,11 +67,34 @@ pub fn oqb(
     queue: Queue,
     bag: Bag,
     initial_hold: Option<Piece>,
+    strict: bool,
     partial: bool,
 ) -> Decision {
     let placed = field.popcount() as usize / 4;
     let see = queue.len();
     let cutoffs = crate::cutoffs(placed, see, bag);
-    let search = DecisionSearch::new(Saves::empty(), true, partial, initial_hold);
+    let search = DecisionSearch::new(Saves::empty(), true, strict, partial, initial_hold);
     search.solve(field, queue, bag, &cutoffs)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use super::*;
+
+    /// The cutoff count must follow the queue capacity of the active build.
+    /// A four-row build has one cutoff here; a six-row build needs five.
+    #[test]
+    fn cutoffs_follow_queue_capacity() {
+        let bag = Bag::from_str("SZ").unwrap();
+        let cutoffs = cutoffs(6, 6, bag);
+
+        #[cfg(feature = "six-line")]
+        assert_eq!(cutoffs.len(), 5);
+        #[cfg(not(feature = "six-line"))]
+        assert_eq!(cutoffs.len(), 1);
+
+        assert_eq!(cutoffs.last(), Some(&1));
+    }
 }

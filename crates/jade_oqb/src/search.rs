@@ -41,6 +41,7 @@ struct RootJob {
 struct SearchContext {
     saves: Saves,
     hold_enabled: bool,
+    strict: bool,
     partial: bool,
 }
 
@@ -62,6 +63,7 @@ impl DecisionSearch {
     pub const fn new(
         saves: Saves,
         hold_enabled: bool,
+        strict: bool,
         partial: bool,
         initial_hold: Option<Piece>,
     ) -> Self {
@@ -69,6 +71,7 @@ impl DecisionSearch {
             context: SearchContext {
                 saves,
                 hold_enabled,
+                strict,
                 partial,
             },
             initial_hold,
@@ -106,6 +109,16 @@ impl DecisionSearch {
 }
 
 impl SearchContext {
+    fn enough_to_score(&self, cells: u32, queue_len: usize, hold: Option<Piece>) -> bool {
+        // A held piece fills the reserved hold slot, so it counts as known
+        // without another queue piece. Strict mode removes the reservation and
+        // stops when the field, queue, and hold have exactly enough pieces.
+        let hold_count = usize::from(self.hold_enabled && hold.is_some());
+        let extra = usize::from(self.hold_enabled && !self.strict);
+        let need = pieces_to_goal(cells) + extra;
+        queue_len + hold_count >= need
+    }
+
     fn tree_imperfect(
         &self,
         field: Board,
@@ -116,15 +129,9 @@ impl SearchContext {
         depth: usize,
         cutoffs: &[u64],
     ) -> Option<Decision> {
-        let enough = {
-            let cells = field.popcount();
-            let k = pieces_to_goal(cells);
-            let need = k + usize::from(self.hold_enabled);
-            queue.len() >= need
-        };
+        let enough = self.enough_to_score(field.popcount(), queue.len(), hold);
         if depth >= cutoffs.len().saturating_sub(1) || enough {
             let opts = jade_score::Options {
-                
                 saves: self.saves,
                 hold_enabled: self.hold_enabled,
                 initial_hold: hold,
@@ -190,7 +197,7 @@ impl SearchContext {
         bag: Bag,
         cutoffs: &[u64],
         mut best: Decision,
-        child_leaves: u64,
+        child_cap: u64,
     ) -> Decision {
         for mv in &moves::<true>(field, front) {
             let mut next = field;
@@ -199,8 +206,7 @@ impl SearchContext {
             if outside_playfield(next) || pruned(next) {
                 continue;
             }
-            let bound =
-                bag.count() as u64 * child_leaves * max_leaf_score(next.popcount());
+            let bound = bag.count() as u64 * child_cap * max_leaf_score(next.popcount());
             if bound <= best.cost() {
                 continue;
             }
@@ -225,7 +231,7 @@ impl SearchContext {
         bag: Bag,
         cutoffs: &[u64],
         mut best: Decision,
-        child_leaves: u64,
+        child_cap: u64,
     ) -> Decision {
         if let Some(h) = hold {
             if h != front {
@@ -236,9 +242,7 @@ impl SearchContext {
                     if outside_playfield(next) || pruned(next) {
                         continue;
                     }
-                    let bound = bag.count() as u64
-                        * child_leaves
-                        * max_leaf_score(next.popcount());
+                    let bound = bag.count() as u64 * child_cap * max_leaf_score(next.popcount());
                     if bound <= best.cost() {
                         continue;
                     }
@@ -302,38 +306,22 @@ impl SearchContext {
         bag: Bag,
         cutoffs: &[u64],
     ) -> Decision {
-        let mut best = Decision::capped(0, cutoffs[depth], cutoffs[depth]);
-        let child_leaves = if depth + 1 < cutoffs.len() {
+        let mut best = Decision::capped(0, cutoffs[depth], 1);
+        // Cutoff-derived bound for pruning. Actual leaf counts are tracked on
+        // each decision after children are attached.
+        let child_cap = if depth + 1 < cutoffs.len() {
             cutoffs[depth + 1]
         } else {
             1
         };
 
         best = self.place_active_piece(
-            field,
-            front,
-            hold,
-            state,
-            queue,
-            depth,
-            bag,
-            cutoffs,
-            best,
-            child_leaves,
+            field, front, hold, state, queue, depth, bag, cutoffs, best, child_cap,
         );
 
         if self.hold_enabled {
             best = self.place_held_piece(
-                field,
-                front,
-                hold,
-                state,
-                queue,
-                depth,
-                bag,
-                cutoffs,
-                best,
-                child_leaves,
+                field, front, hold, state, queue, depth, bag, cutoffs, best, child_cap,
             );
         }
 
@@ -352,8 +340,7 @@ impl SearchContext {
         bag: Bag,
         cutoffs: &[u64],
     ) -> Decision {
-        let mut decision =
-            Decision::branch(next_field, placed_piece, mv, cutoffs[depth], cutoffs[depth]);
+        let mut decision = Decision::branch(next_field, placed_piece, mv, cutoffs[depth], 0);
         let mut pieces = Queue::new();
         for p in bag.pieces() {
             pieces.push(p);
@@ -361,9 +348,8 @@ impl SearchContext {
         let pieces: SmallVec<[Piece; 7]> = pieces.as_slice().iter().copied().collect();
 
         let cells = next_field.popcount();
-        let k = pieces_to_goal(cells);
-        let need = k + usize::from(self.hold_enabled);
-        let last_level = depth + 1 >= cutoffs.len().saturating_sub(1) || (queue.len() + 1) >= need;
+        let last_level = depth + 1 >= cutoffs.len().saturating_sub(1)
+            || self.enough_to_score(cells, queue.len() + 1, hold);
 
         let collected: Vec<(Piece, Option<Decision>)> = if last_level {
             pieces
@@ -373,7 +359,6 @@ impl SearchContext {
                     let mut q = *queue;
                     q.push_back(piece);
                     let opts = jade_score::Options {
-                        
                         saves: self.saves,
                         hold_enabled: self.hold_enabled,
                         initial_hold: hold,
@@ -435,13 +420,16 @@ impl SearchContext {
         };
         let results: SmallVec<[(Piece, Option<Decision>); 7]> = SmallVec::from_vec(collected);
 
+        let mut leaves = 0;
         for (piece, child) in results {
             let Some(child) = child else {
                 continue;
             };
             decision.set_cost(decision.cost() + child.cost());
+            leaves += child.leaves();
             decision.set_child(piece, child);
         }
+        decision.set_leaves(leaves);
 
         decision
     }
@@ -517,11 +505,11 @@ impl SearchContext {
         }
 
         if jobs.is_empty() {
-            return Decision::capped(0, cutoffs[0], cutoffs[0]);
+            return Decision::capped(0, cutoffs[0], 1);
         }
 
         let mut best = RootBest {
-            decision: Decision::capped(0, cutoffs[0], cutoffs[0]),
+            decision: Decision::capped(0, cutoffs[0], 1),
             job: usize::MAX,
         };
 
@@ -544,7 +532,7 @@ impl SearchContext {
 
     fn tree_root_job(&self, job: RootJob, queue: &Queue, bag: Bag, cutoffs: &[u64]) -> Decision {
         let queue = *queue;
-        let mut decision = Decision::branch(job.field, job.piece, job.mv, cutoffs[0], cutoffs[0]);
+        let mut decision = Decision::branch(job.field, job.piece, job.mv, cutoffs[0], 0);
 
         let mut pieces = Queue::new();
         for p in bag.pieces() {
@@ -566,13 +554,17 @@ impl SearchContext {
             results.push((piece, child));
         }
 
+        let mut leaves = 0;
         for (piece, child) in results {
             let Some(child) = child else {
                 continue;
             };
             decision.set_cost(decision.cost() + child.cost());
+            leaves += child.leaves();
             decision.set_child(piece, child);
         }
+        decision.set_leaves(leaves);
+
         decision
     }
 }
@@ -616,4 +608,84 @@ const fn root_candidate_wins(
     best_job: usize,
 ) -> bool {
     candidate_cost > best_cost || (candidate_cost == best_cost && candidate_job < best_job)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context(hold_enabled: bool, strict: bool) -> SearchContext {
+        SearchContext {
+            saves: Saves::empty(),
+            hold_enabled,
+            strict,
+            partial: false,
+        }
+    }
+
+    #[test]
+    fn held_piece_counts_toward_stop_condition() {
+        let context = context(true, false);
+        let cells = 0;
+        let k = pieces_to_goal(cells);
+
+        assert!(context.enough_to_score(cells, k, Some(Piece::T)));
+        assert!(!context.enough_to_score(cells, k, None));
+        assert!(context.enough_to_score(cells, k + 1, None));
+    }
+
+    #[test]
+    fn strict_removes_reserved_piece() {
+        let context = context(true, true);
+        let cells = 0;
+        let k = pieces_to_goal(cells);
+
+        assert!(context.enough_to_score(cells, k, Some(Piece::T)));
+        assert!(context.enough_to_score(cells, k, None));
+    }
+
+    #[test]
+    fn disabled_hold_does_not_reserve_a_piece() {
+        let context = context(false, false);
+        let cells = 0;
+        let k = pieces_to_goal(cells);
+
+        assert!(context.enough_to_score(cells, k, Some(Piece::T)));
+        assert!(context.enough_to_score(cells, k, None));
+    }
+
+    #[test]
+    fn root_job_leaves_sum_child_leaves() {
+        let context = context(false, false);
+        let field = Board::empty();
+        let front = Piece::T;
+        let state = ScoreState {
+            b2b: false,
+            combo: None,
+            acc: 0,
+        };
+        let mv = moves::<true>(field, front)
+            .iter()
+            .find(|mv| {
+                let mut next = field;
+                next |= mv.mask();
+                next = next.clearshift();
+                !outside_playfield(next) && !pruned(next)
+            })
+            .expect("empty field has a legal placement");
+        let mut next = field;
+        next |= mv.mask();
+        next = next.clearshift();
+        let job = RootJob {
+            field: next,
+            piece: front,
+            mv,
+            state: update_state(&state, field, mv),
+            hold: None,
+        };
+
+        let decision = context.tree_root_job(job, &Queue::new(), Bag::full(), &[1]);
+
+        assert_eq!(decision.leaves(), 7);
+    }
 }

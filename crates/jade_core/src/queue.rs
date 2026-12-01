@@ -22,6 +22,9 @@ pub struct Queue {
 
 /// The absolute maximum number of relevant pieces for a 10x4 field: 10 pieces
 /// on the field plus 1 in the hold.
+#[cfg(feature = "six-line")]
+pub const CAP: usize = 16;
+#[cfg(not(feature = "six-line"))]
 pub const CAP: usize = 11;
 
 impl Queue {

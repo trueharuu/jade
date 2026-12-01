@@ -13,5 +13,9 @@ pub mod solve;
 
 /// Parse fumen.
 pub use fumen::parse_fumen;
+/// Glue fumens.
+pub use fumen::glue;
+pub use fumen::glue_fumen;
+pub use fumen::GlueOptions;
 /// Saves.
 pub use saves::Saves;

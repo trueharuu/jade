@@ -199,4 +199,9 @@ impl Decision {
     pub const fn set_cost(&mut self, cost: u64) {
         self.cost = cost;
     }
+
+    /// Set leaves.
+    pub const fn set_leaves(&mut self, leaves: u64) {
+        self.leaves = leaves;
+    }
 }

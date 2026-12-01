@@ -4,5 +4,8 @@
 
 pub mod buffer;
 pub mod fast;
+pub mod moves;
 pub mod op;
 pub mod queue;
+
+pub use moves::moves;

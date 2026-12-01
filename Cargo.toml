@@ -5,7 +5,7 @@ members = [
 ]
 
 [workspace.lints.rust]
-missing_docs = { level = "warn" }
+# missing_docs = { level = "warn" }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = 1 }

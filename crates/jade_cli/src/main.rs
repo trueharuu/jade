@@ -385,7 +385,7 @@ pub fn main() {
             let queues = pattern.expand();
             let (n, d) = percent(board, queues, save, *hold);
             let p = n as f64 / d as f64;
-            let mp = minimum_precision(d) - 2;
+            let mp = minimum_precision(d).max(2) - 2;
             println!("{n}/{d} ({:.mp$}%)", p * 100.0);
         }
 

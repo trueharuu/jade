@@ -1,36 +1,12 @@
 use std::collections::HashMap;
-use std::hash::BuildHasherDefault;
-use std::hash::Hasher;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 
+use nohash_hasher::BuildNoHashHasher;
+use parking_lot::Mutex;
 use rayon::prelude::*;
 
-#[derive(Default)]
-pub(crate) struct IdHasher(u64);
-
-impl Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        if bytes.len() == 8 {
-            self.0 = u64::from_ne_bytes(bytes.try_into().expect("8 bytes"));
-        } else {
-            for &b in bytes {
-                self.0 = self.0.wrapping_mul(0x100_0000_01b3) ^ u64::from(b);
-            }
-        }
-    }
-
-    fn write_u64(&mut self, n: u64) {
-        self.0 = n;
-    }
-}
-
-type BuildId = BuildHasherDefault<IdHasher>;
+type BuildId = BuildNoHashHasher<u64>;
 type Map<V> = HashMap<u64, V, BuildId>;
 
 pub struct Counter(AtomicU64);
@@ -84,10 +60,7 @@ impl<V, const SHARDS: usize> ShardedMap<V, SHARDS> {
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.shards
-            .iter()
-            .map(|s| s.lock().expect("lock").len())
-            .sum()
+        self.shards.iter().map(|s| s.lock().len()).sum()
     }
 
     #[must_use]
@@ -101,7 +74,7 @@ impl<V, const SHARDS: usize> ShardedMap<V, SHARDS> {
             .shards
             .into_vec()
             .into_iter()
-            .map(|m| m.into_inner().expect("lock"))
+            .map(Mutex::into_inner)
             .collect();
         FrozenMap { shards }
     }

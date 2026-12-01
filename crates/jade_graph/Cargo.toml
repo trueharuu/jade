@@ -6,6 +6,8 @@ edition = "2024"
 [dependencies]
 jade_core = { version = "0.1.0", path = "../jade_core" }
 jade_nav = { version = "0.1.0", path = "../jade_nav" }
+nohash-hasher = "0.2.0"
+parking_lot = "0.12"
 rayon = "1.12.0"
 
 [features]

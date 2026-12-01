@@ -28,7 +28,6 @@ pub fn compute() -> Vec<Board> {
     first
         .shard(key(Board::empty()))
         .lock()
-        .expect("lock")
         .insert(key(Board::empty()), Vec::new());
     stages.push(first.freeze());
 
@@ -64,7 +63,7 @@ pub fn compute() -> Vec<Board> {
                         }
 
                         let nk = key(nx);
-                        let mut g = next.shard(nk).lock().expect("lock");
+                        let mut g = next.shard(nk).lock();
                         let preds = g.entry(nk).or_default();
                         if !preds.contains(&k) {
                             preds.push(k);
@@ -81,7 +80,7 @@ pub fn compute() -> Vec<Board> {
     let full = key(Board::lines(PLAY_LINES));
     let mut work = {
         let m = ShardedMap::<(), SHARDS>::new();
-        m.shard(full).lock().expect("lock").insert(full, ());
+        m.shard(full).lock().insert(full, ());
         m.freeze()
     };
     let mut all_boards = vec![Board(u128::from(full))];
@@ -95,7 +94,7 @@ pub fn compute() -> Vec<Board> {
                 return;
             };
             for &pred in preds {
-                next_work.shard(pred).lock().expect("lock").insert(pred, ());
+                next_work.shard(pred).lock().insert(pred, ());
             }
         });
 

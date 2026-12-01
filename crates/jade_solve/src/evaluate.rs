@@ -12,10 +12,10 @@ use rayon::prelude::*;
 
 use crate::Saves;
 use crate::percent::children;
+use crate::rules::PC_FULL;
 use crate::rules::PC_FULL_CELLS;
 use crate::rules::piece_from_index;
 use crate::saves::save_ok;
-use crate::solve::PC_4;
 use crate::solve::moves;
 use crate::solve::reachable;
 
@@ -182,7 +182,7 @@ struct Prepared {
 
 impl Prepared {
     fn new(solves: &[Vec<Piece>], cells: u32, saves: Saves, hold: bool) -> Self {
-        let k = ((40 - cells) / 4) as usize;
+        let k = ((PC_FULL_CELLS - cells) / 4) as usize;
 
         let mut counts: BTreeMap<Vec<Piece>, u64> = BTreeMap::new();
         for q in solves {
@@ -322,7 +322,7 @@ impl Prepared {
         // The tests did not decide. Solve all queues with the trie.
         let mut win = vec![false; self.needed.len()];
         if self.k == 0 {
-            if board == PC_4 {
+            if board == PC_FULL {
                 win.fill(true);
             }
         } else {
@@ -460,7 +460,7 @@ fn expand(boards: &[u128], codes: &[u64], win: &mut [bool], depth: usize, k: usi
 /// placement must fill exactly the 4 empty cells.
 #[inline(always)]
 fn completes(board: Board, piece: Piece) -> bool {
-    let need = Board(PC_4.0 & !board.0);
+    let need = Board(PC_FULL.0 & !board.0);
     moves::<false>(board, piece)
         .iter()
         .any(|m| m.mask() == need)

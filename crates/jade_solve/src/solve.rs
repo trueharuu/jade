@@ -161,7 +161,7 @@ impl Solver {
                         .get(((target - cells) / 4) as usize)
                         .is_some_and(|&p| saves.has(p))
             };
-            if !target_ok(40) {
+            if !target_ok(PC_FULL_CELLS) {
                 return false;
             }
         }

@@ -7,6 +7,7 @@ use std::io::Write;
 use std::io::{self};
 use std::path::Path;
 use std::time::Duration;
+use std::time::Instant;
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
@@ -27,6 +28,7 @@ pub fn forward(dir: impl AsRef<Path>) -> io::Result<()> {
     write_stage(&dir.join("stage-0.bin"), &[Node::new(Board::empty()).0])?;
 
     for iter in 1..=MAX_PIECES {
+        let now = Instant::now();
         let prev_path = dir.join(format!("stage-{}.bin", iter - 1));
         let next_path = dir.join(format!("stage-{iter}.bin"));
         let next = ShardedMap::<(), SHARDS>::new();
@@ -39,7 +41,12 @@ pub fn forward(dir: impl AsRef<Path>) -> io::Result<()> {
             s.spawn(|| {
                 loop {
                     let n = counter.get();
-                    eprint!("\r{iter}: {n}/{total}");
+                    eprint!(
+                        "\r{iter}: {n}/{total} {:.2}% {:.2}s ({}/s)",
+                        n as f64 / total as f64 * 100.0,
+                        now.elapsed().as_secs_f64(),
+                        human(n as f64 / now.elapsed().as_secs_f64())
+                    );
                     io::stderr().flush().ok();
                     if n as usize == total {
                         break;
@@ -127,4 +134,18 @@ fn read_stage_chunks(path: &Path, chunk_len: usize, mut f: impl FnMut(&[u64])) -
         }
     }
     Ok(())
+}
+
+pub fn human(f: f64) -> String {
+    if f < 1e3 {
+        format!("{f:.2}")
+    } else if f < 1e6 {
+        format!("{:.2}K", f / 1e3)
+    } else if f < 1e9 {
+        format!("{:.2}M", f / 1e6)
+    } else if f < 1e12 {
+        format!("{:.2}B", f / 1e9)
+    } else {
+        format!("{:.2}T", f / 1e12)
+    }
 }

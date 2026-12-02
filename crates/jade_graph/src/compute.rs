@@ -5,7 +5,6 @@ use jade_core::board::Board;
 use jade_core::header::MASK;
 use jade_core::header::PLAY_LINES;
 use jade_core::piece::Piece;
-
 use rayon::iter::ParallelIterator;
 use rayon::slice::ParallelSliceMut;
 
@@ -22,18 +21,18 @@ const SHARDS: usize = 1 << 12;
 
 #[must_use]
 pub fn compute() -> Vec<Board> {
-    let mut stages: Vec<FrozenMap<Vec<u64>>> = Vec::with_capacity(MAX_PIECES + 1);
+    let mut stages: Vec<FrozenMap<()>> = Vec::with_capacity(MAX_PIECES + 1);
 
-    let first = ShardedMap::<Vec<u64>, SHARDS>::new();
+    let first = ShardedMap::<(), SHARDS>::new();
     first
         .shard(key(Board::empty()))
         .lock()
-        .insert(key(Board::empty()), Vec::new());
+        .insert(key(Board::empty()), ());
     stages.push(first.freeze());
 
     for iter in 1..=MAX_PIECES {
         let prev = &stages[iter - 1];
-        let next = ShardedMap::<Vec<u64>, SHARDS>::new();
+        let next = ShardedMap::<(), SHARDS>::new();
         let total = prev.len();
         let counter = Counter::new();
 
@@ -50,7 +49,7 @@ pub fn compute() -> Vec<Board> {
                 }
             });
 
-            prev.par_iter().for_each(|(&k, _)| {
+            prev.par_iter().for_each(|(&k, ())| {
                 let b = Board(u128::from(k));
                 counter.inc();
 
@@ -63,11 +62,7 @@ pub fn compute() -> Vec<Board> {
                         }
 
                         let nk = key(nx);
-                        let mut g = next.shard(nk).lock();
-                        let preds = g.entry(nk).or_default();
-                        if !preds.contains(&k) {
-                            preds.push(k);
-                        }
+                        next.shard(nk).lock().insert(nk, ());
                     }
                 }
             });
@@ -85,16 +80,26 @@ pub fn compute() -> Vec<Board> {
     };
     let mut all_boards = vec![Board(u128::from(full))];
 
-    for (i, stage) in stages.iter().enumerate().rev() {
+    for i in (1..=MAX_PIECES).rev() {
         eprintln!("{i}-piece boards: {}", work.len());
-
+        let prev = std::mem::replace(&mut stages[i - 1], ShardedMap::<(), SHARDS>::new().freeze());
         let next_work = ShardedMap::<(), SHARDS>::new();
-        work.par_iter().for_each(|(&board, ())| {
-            let Some(preds) = stage.get(board) else {
-                return;
-            };
-            for &pred in preds {
-                next_work.shard(pred).lock().insert(pred, ());
+
+        prev.par_iter().for_each(|(&k, ())| {
+            let b = Board(u128::from(k));
+            for piece in Piece::ALL {
+                let buf = jade_nav::moves::<false>(b, piece);
+                for mv in &buf {
+                    let nx = (b | mv.mask()).clearshift();
+                    if nx.has_isolated_cell() || nx.has_imbalanced_split() {
+                        continue;
+                    }
+
+                    if work.get(key(nx)).is_some() {
+                        next_work.shard(k).lock().insert(k, ());
+                        return;
+                    }
+                }
             }
         });
 

@@ -1,0 +1,53 @@
+use jade_core::board::Board;
+use jade_core::header::MASK;
+use jade_core::piece::Piece;
+use jade_core::placement::Move;
+
+#[cfg(feature = "six-line")]
+pub const MAX_PIECES: usize = 15;
+#[cfg(not(feature = "six-line"))]
+pub const MAX_PIECES: usize = 10;
+
+pub const SHARDS: usize = 1 << 12;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Node(pub u64);
+
+impl Node {
+    #[must_use]
+    pub const fn new(board: Board) -> Self {
+        Self((board.0 & MASK) as u64)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Edge {
+    pub mv: Move,
+    pub next: u32,
+}
+
+pub struct Graph {
+    nodes: Box<[Node]>,
+    edges: Box<[Edge]>,
+    offset: Box<[u32]>,
+}
+
+impl Graph {
+    #[inline(always)]
+    #[must_use]
+    pub fn node(&self, board: Board) -> Option<u32> {
+        self.nodes
+            .binary_search(&Node::new(board))
+            .ok()
+            .map(|i| i as u32)
+    }
+
+    #[inline(always)]
+    #[must_use]
+    pub fn edges(&self, node: u32, piece: Piece) -> &[Edge] {
+        let base = node as usize * Piece::NB + piece as usize;
+        let start = self.offset[base] as usize;
+        let end = self.offset[base + 1] as usize;
+        &self.edges[start..end]
+    }
+}

@@ -117,3 +117,13 @@ impl<V: Sync> FrozenMap<V> {
         self.shards.par_iter().flat_map_iter(HashMap::iter)
     }
 }
+
+impl<V: Send> FrozenMap<V> {
+    pub fn into_keys(self) -> Vec<u64> {
+        self.shards
+            .into_vec()
+            .into_par_iter()
+            .flat_map_iter(HashMap::into_keys)
+            .collect()
+    }
+}

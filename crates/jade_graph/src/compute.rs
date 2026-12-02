@@ -1,47 +1,46 @@
+use std::fs::File;
+use std::fs::{self};
+use std::io::BufReader;
+use std::io::BufWriter;
+use std::io::Read;
 use std::io::Write;
+use std::io::{self};
+use std::path::Path;
 use std::time::Duration;
 
 use jade_core::board::Board;
-use jade_core::header::MASK;
-use jade_core::header::PLAY_LINES;
 use jade_core::piece::Piece;
+use rayon::iter::IntoParallelRefIterator;
 use rayon::iter::ParallelIterator;
 use rayon::slice::ParallelSliceMut;
 
+use crate::graph::MAX_PIECES;
+use crate::graph::Node;
+use crate::graph::SHARDS;
 use crate::map::Counter;
-use crate::map::FrozenMap;
 use crate::map::ShardedMap;
 
-#[cfg(feature = "six-line")]
-pub const MAX_PIECES: usize = 15;
-#[cfg(not(feature = "six-line"))]
-pub const MAX_PIECES: usize = 10;
+pub fn forward(dir: impl AsRef<Path>) -> io::Result<()> {
+    let dir = dir.as_ref();
+    fs::create_dir_all(dir)?;
 
-const SHARDS: usize = 1 << 12;
-
-#[must_use]
-pub fn compute() -> Vec<Board> {
-    let mut stages: Vec<FrozenMap<()>> = Vec::with_capacity(MAX_PIECES + 1);
-
-    let first = ShardedMap::<(), SHARDS>::new();
-    first
-        .shard(key(Board::empty()))
-        .lock()
-        .insert(key(Board::empty()), ());
-    stages.push(first.freeze());
+    write_stage(&dir.join("stage-0.bin"), &[Node::new(Board::empty()).0])?;
 
     for iter in 1..=MAX_PIECES {
-        let prev = &stages[iter - 1];
+        let prev_path = dir.join(format!("stage-{}.bin", iter - 1));
+        let next_path = dir.join(format!("stage-{iter}.bin"));
         let next = ShardedMap::<(), SHARDS>::new();
-        let total = prev.len();
+        let total = file_key_count(&prev_path)?;
         let counter = Counter::new();
+
+        let read_result = std::sync::Mutex::new(Ok(()));
 
         std::thread::scope(|s| {
             s.spawn(|| {
                 loop {
                     let n = counter.get();
                     eprint!("\r{iter}: {n}/{total}");
-                    std::io::stderr().flush().ok();
+                    io::stderr().flush().ok();
                     if n as usize == total {
                         break;
                     }
@@ -49,74 +48,83 @@ pub fn compute() -> Vec<Board> {
                 }
             });
 
-            prev.par_iter().for_each(|(&k, ())| {
-                let b = Board(u128::from(k));
-                counter.inc();
+            let r = read_stage_chunks(&prev_path, 1 << 14, |chunk| {
+                chunk.par_iter().for_each(|&k| {
+                    let b = Board(u128::from(k));
+                    counter.inc();
 
-                for piece in Piece::ALL {
-                    let buf = jade_nav::moves::<false>(b, piece);
-                    for mv in &buf {
-                        let nx = (b | mv.mask()).clearshift();
-                        if nx.has_isolated_cell() || nx.has_imbalanced_split() {
-                            continue;
+                    for piece in Piece::ALL {
+                        let buf = jade_nav::moves::<false>(b, piece);
+                        for mv in &buf {
+                            let nx = (b | mv.mask()).clearshift();
+                            if nx.has_isolated_cell() || nx.has_imbalanced_split() {
+                                continue;
+                            }
+                            let nk = Node::new(nx).0;
+                            next.shard(nk).lock().insert(nk, ());
                         }
-
-                        let nk = key(nx);
-                        next.shard(nk).lock().insert(nk, ());
                     }
-                }
+                });
             });
-        });
-
-        eprintln!();
-        stages.push(next.freeze());
-    }
-
-    let full = key(Board::lines(PLAY_LINES));
-    let mut work = {
-        let m = ShardedMap::<(), SHARDS>::new();
-        m.shard(full).lock().insert(full, ());
-        m.freeze()
-    };
-    let mut all_boards = vec![Board(u128::from(full))];
-
-    for i in (1..=MAX_PIECES).rev() {
-        eprintln!("{i}-piece boards: {}", work.len());
-        let prev = std::mem::replace(&mut stages[i - 1], ShardedMap::<(), SHARDS>::new().freeze());
-        let next_work = ShardedMap::<(), SHARDS>::new();
-
-        prev.par_iter().for_each(|(&k, ())| {
-            let b = Board(u128::from(k));
-            for piece in Piece::ALL {
-                let buf = jade_nav::moves::<false>(b, piece);
-                for mv in &buf {
-                    let nx = (b | mv.mask()).clearshift();
-                    if nx.has_isolated_cell() || nx.has_imbalanced_split() {
-                        continue;
-                    }
-
-                    if work.get(key(nx)).is_some() {
-                        next_work.shard(k).lock().insert(k, ());
-                        return;
-                    }
-                }
+            if let Err(e) = r {
+                *read_result.lock().expect("lock") = Err(e);
             }
         });
 
-        let next_work = next_work.freeze();
-        let mut boards: Vec<Board> = next_work
-            .par_iter()
-            .map(|(&k, ())| Board(u128::from(k)))
-            .collect();
-        all_boards.append(&mut boards);
-        work = next_work;
+        read_result.into_inner().expect("lock")?;
+        eprintln!();
+
+        let mut keys = next.freeze().into_keys();
+        keys.par_sort_unstable();
+        write_stage(&next_path, &keys)?;
     }
 
-    all_boards.par_sort_unstable_by_key(|b| b.0);
-    all_boards
+    Ok(())
 }
 
-#[must_use]
-pub const fn key(b: Board) -> u64 {
-    (b.0 & MASK) as u64
+fn file_key_count(path: &Path) -> io::Result<usize> {
+    Ok(fs::metadata(path)?.len() as usize / 8)
+}
+
+fn write_stage(path: &Path, keys: &[u64]) -> io::Result<()> {
+    let mut w = BufWriter::new(File::create(path)?);
+    for &k in keys {
+        w.write_all(&k.to_le_bytes())?;
+    }
+    w.flush()
+}
+
+fn read_stage_chunks(path: &Path, chunk_len: usize, mut f: impl FnMut(&[u64])) -> io::Result<()> {
+    let mut r = BufReader::new(File::open(path)?);
+    let mut buf = vec![0u8; chunk_len * 8];
+    loop {
+        let mut read = 0;
+        while read < buf.len() {
+            let n = r.read(&mut buf[read..])?;
+            if n == 0 {
+                break;
+            }
+            read += n;
+        }
+        if read == 0 {
+            break;
+        }
+        if read % 8 != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "stage file length is not a multiple of 8",
+            ));
+        }
+        let keys: Vec<u64> = buf[..read]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|&b| u64::from_le_bytes(b))
+            .collect();
+        f(&keys);
+        if read < buf.len() {
+            break;
+        }
+    }
+    Ok(())
 }

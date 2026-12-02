@@ -1,4 +1,6 @@
-fn main() {
-    let boards = jade_graph::compute::compute();
-    eprintln!("legal boards: {}", boards.len());
+use jade_graph::compute;
+
+pub fn main() -> std::io::Result<()> {
+    compute::forward("graph")?;
+    Ok(())
 }

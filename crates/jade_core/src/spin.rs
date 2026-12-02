@@ -10,3 +10,15 @@ pub enum Spin {
     /// Full spin.
     Full,
 }
+
+impl Spin {
+    #[inline]
+    #[must_use]
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            1 => Self::Mini,
+            2 => Self::Full,
+            _ => Self::None,
+        }
+    }
+}

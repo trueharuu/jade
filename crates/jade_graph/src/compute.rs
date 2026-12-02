@@ -286,13 +286,7 @@ pub fn build(dir: impl AsRef<Path>) -> io::Result<Graph> {
     offsets.push(sum);
     let edge_count = sum as usize;
 
-    let mut edges = vec![
-        Edge {
-            mv: jade_core::placement::Move::null(),
-            next: 0,
-        };
-        edge_count
-    ];
+    let mut edges = vec![Edge::new(jade_core::placement::Move::null(), 0); edge_count];
 
     let edge_buf = EdgeBuf(edges.as_mut_ptr());
     let nodes_ref = &nodes;
@@ -310,13 +304,7 @@ pub fn build(dir: impl AsRef<Path>) -> io::Result<Graph> {
                     continue;
                 };
                 unsafe {
-                    edge_buf.write(
-                        pos,
-                        Edge {
-                            mv,
-                            next: next as u32,
-                        },
-                    );
+                    edge_buf.write(pos, Edge::new(mv, next as u32));
                 }
                 pos += 1;
             }
@@ -347,7 +335,7 @@ unsafe impl Sync for EdgeBuf {}
 pub fn write_graph(path: impl AsRef<Path>, graph: &Graph) -> io::Result<()> {
     let mut w = BufWriter::new(File::create(path)?);
     w.write_all(b"JADEGRPH")?;
-    w.write_all(&1u32.to_le_bytes())?;
+    w.write_all(&2u32.to_le_bytes())?;
     w.write_all(&(PLAY_LINES as u32).to_le_bytes())?;
     w.write_all(&(MAX_PIECES as u32).to_le_bytes())?;
     w.write_all(&(graph.nodes().len() as u64).to_le_bytes())?;
@@ -359,8 +347,7 @@ pub fn write_graph(path: impl AsRef<Path>, graph: &Graph) -> io::Result<()> {
         w.write_all(&o.to_le_bytes())?;
     }
     for e in graph.edge_data() {
-        w.write_all(&e.mv.raw().to_le_bytes())?;
-        w.write_all(&e.next.to_le_bytes())?;
+        w.write_all(&e.raw().to_le_bytes())?;
     }
     w.flush()
 }
@@ -373,7 +360,7 @@ pub fn read_graph(path: impl AsRef<Path>) -> io::Result<Graph> {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "bad magic"));
     }
     let version = read_u32(&mut r)?;
-    if version != 1 {
+    if version != 2 {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "bad version"));
     }
     let _play_lines = read_u32(&mut r)?;
@@ -391,9 +378,7 @@ pub fn read_graph(path: impl AsRef<Path>) -> io::Result<Graph> {
     }
     let mut edges = Vec::with_capacity(edge_count);
     for _ in 0..edge_count {
-        let mv = unsafe { jade_core::placement::Move::from_raw(read_u32(&mut r)?) };
-        let next = read_u32(&mut r)?;
-        edges.push(Edge { mv, next });
+        edges.push(Edge::from_raw(read_u32(&mut r)?));
     }
 
     Ok(Graph::from_parts(

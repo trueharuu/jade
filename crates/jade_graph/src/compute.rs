@@ -12,10 +12,15 @@ use std::time::Instant;
 use jade_core::board::Board;
 use jade_core::header::PLAY_LINES;
 use jade_core::piece::Piece;
+use rayon::iter::IndexedParallelIterator;
+use rayon::iter::IntoParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
+use rayon::iter::IntoParallelRefMutIterator;
 use rayon::iter::ParallelIterator;
 use rayon::slice::ParallelSliceMut;
 
+use crate::graph::Edge;
+use crate::graph::Graph;
 use crate::graph::MAX_PIECES;
 use crate::graph::Node;
 use crate::graph::SHARDS;
@@ -230,6 +235,184 @@ fn read_stage_chunks(path: &Path, chunk_len: usize, mut f: impl FnMut(&[u64])) -
         }
     }
     Ok(())
+}
+
+pub fn merge_legal(dir: impl AsRef<Path>) -> io::Result<Vec<Node>> {
+    let dir = dir.as_ref();
+    let mut nodes = Vec::new();
+    for i in 0..=MAX_PIECES {
+        let path = dir.join(format!("legal-{i}.bin"));
+        if !path.exists() {
+            continue;
+        }
+        read_stage_chunks(&path, 1 << 14, |chunk| {
+            nodes.extend(chunk.iter().copied().map(Node));
+        })?;
+    }
+    nodes.par_sort_unstable();
+    Ok(nodes)
+}
+
+pub fn build(dir: impl AsRef<Path>) -> io::Result<Graph> {
+    let nodes = merge_legal(dir)?;
+    let node_count = nodes.len();
+    let mut counts = vec![0u32; node_count * Piece::NB];
+
+    counts.par_iter_mut().enumerate().for_each(|(idx, count)| {
+        let node = idx / Piece::NB;
+        let Some(piece) = Piece::from_u8((idx % Piece::NB) as u8) else {
+            return;
+        };
+        let b = Board(u128::from(nodes[node].0));
+        let mut n = 0u32;
+        for mv in &jade_nav::moves::<true>(b, piece) {
+            let nx = (b | mv.mask()).clearshift();
+            if nx.has_isolated_cell() || nx.has_imbalanced_split() {
+                continue;
+            }
+            if nodes.binary_search(&Node::new(nx)).is_ok() {
+                n += 1;
+            }
+        }
+        *count = n;
+    });
+
+    let mut offsets = Vec::with_capacity(node_count * Piece::NB + 1);
+    let mut sum = 0u32;
+    for &c in &counts {
+        offsets.push(sum);
+        sum += c;
+    }
+    offsets.push(sum);
+    let edge_count = sum as usize;
+
+    let mut edges = vec![
+        Edge {
+            mv: jade_core::placement::Move::null(),
+            next: 0,
+        };
+        edge_count
+    ];
+
+    let edge_buf = EdgeBuf(edges.as_mut_ptr());
+    let nodes_ref = &nodes;
+    let offsets_ref = &offsets;
+    (0..node_count).into_par_iter().for_each(move |node| {
+        let b = Board(u128::from(nodes_ref[node].0));
+        let mut pos = offsets_ref[node * Piece::NB] as usize;
+        for piece in Piece::ALL {
+            for mv in &jade_nav::moves::<true>(b, piece) {
+                let nx = (b | mv.mask()).clearshift();
+                if nx.has_isolated_cell() || nx.has_imbalanced_split() {
+                    continue;
+                }
+                let Some(next) = nodes_ref.binary_search(&Node::new(nx)).ok() else {
+                    continue;
+                };
+                unsafe {
+                    edge_buf.write(
+                        pos,
+                        Edge {
+                            mv,
+                            next: next as u32,
+                        },
+                    );
+                }
+                pos += 1;
+            }
+        }
+    });
+
+    Ok(Graph::from_parts(
+        nodes.into_boxed_slice(),
+        edges.into_boxed_slice(),
+        offsets.into_boxed_slice(),
+    ))
+}
+
+#[derive(Clone, Copy)]
+struct EdgeBuf(*mut Edge);
+
+impl EdgeBuf {
+    unsafe fn write(self, pos: usize, edge: Edge) {
+        unsafe {
+            *self.0.add(pos) = edge;
+        }
+    }
+}
+
+unsafe impl Send for EdgeBuf {}
+unsafe impl Sync for EdgeBuf {}
+
+pub fn write_graph(path: impl AsRef<Path>, graph: &Graph) -> io::Result<()> {
+    let mut w = BufWriter::new(File::create(path)?);
+    w.write_all(b"JADEGRPH")?;
+    w.write_all(&1u32.to_le_bytes())?;
+    w.write_all(&(PLAY_LINES as u32).to_le_bytes())?;
+    w.write_all(&(MAX_PIECES as u32).to_le_bytes())?;
+    w.write_all(&(graph.nodes().len() as u64).to_le_bytes())?;
+    w.write_all(&(graph.edge_data().len() as u64).to_le_bytes())?;
+    for n in graph.nodes() {
+        w.write_all(&n.0.to_le_bytes())?;
+    }
+    for &o in graph.offsets() {
+        w.write_all(&o.to_le_bytes())?;
+    }
+    for e in graph.edge_data() {
+        w.write_all(&e.mv.raw().to_le_bytes())?;
+        w.write_all(&e.next.to_le_bytes())?;
+    }
+    w.flush()
+}
+
+pub fn read_graph(path: impl AsRef<Path>) -> io::Result<Graph> {
+    let mut r = BufReader::new(File::open(path)?);
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic)?;
+    if &magic != b"JADEGRPH" {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad magic"));
+    }
+    let version = read_u32(&mut r)?;
+    if version != 1 {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad version"));
+    }
+    let _play_lines = read_u32(&mut r)?;
+    let _max_pieces = read_u32(&mut r)?;
+    let node_count = read_u64(&mut r)? as usize;
+    let edge_count = read_u64(&mut r)? as usize;
+
+    let mut nodes = Vec::with_capacity(node_count);
+    for _ in 0..node_count {
+        nodes.push(Node(read_u64(&mut r)?));
+    }
+    let mut offsets = Vec::with_capacity(node_count * Piece::NB + 1);
+    for _ in 0..=node_count * Piece::NB {
+        offsets.push(read_u32(&mut r)?);
+    }
+    let mut edges = Vec::with_capacity(edge_count);
+    for _ in 0..edge_count {
+        let mv = unsafe { jade_core::placement::Move::from_raw(read_u32(&mut r)?) };
+        let next = read_u32(&mut r)?;
+        edges.push(Edge { mv, next });
+    }
+
+    Ok(Graph::from_parts(
+        nodes.into_boxed_slice(),
+        edges.into_boxed_slice(),
+        offsets.into_boxed_slice(),
+    ))
+}
+
+fn read_u32(r: &mut impl Read) -> io::Result<u32> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn read_u64(r: &mut impl Read) -> io::Result<u64> {
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b)?;
+    Ok(u64::from_le_bytes(b))
 }
 
 #[must_use]

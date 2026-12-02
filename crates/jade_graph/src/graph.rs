@@ -33,6 +33,15 @@ pub struct Graph {
 }
 
 impl Graph {
+    #[must_use]
+    pub const fn from_parts(nodes: Box<[Node]>, edges: Box<[Edge]>, offset: Box<[u32]>) -> Self {
+        Self {
+            nodes,
+            edges,
+            offset,
+        }
+    }
+
     #[inline(always)]
     #[must_use]
     pub fn node(&self, board: Board) -> Option<u32> {
@@ -49,5 +58,20 @@ impl Graph {
         let start = self.offset[base] as usize;
         let end = self.offset[base + 1] as usize;
         &self.edges[start..end]
+    }
+
+    #[must_use]
+    pub fn nodes(&self) -> &[Node] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn edge_data(&self) -> &[Edge] {
+        &self.edges
+    }
+
+    #[must_use]
+    pub fn offsets(&self) -> &[u32] {
+        &self.offset
     }
 }

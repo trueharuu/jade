@@ -27,6 +27,10 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         to: usize,
     },
+    Build {
+        #[arg(short, long, default_value = "graph.bin")]
+        out: PathBuf,
+    },
 }
 
 fn main() -> std::io::Result<()> {
@@ -37,6 +41,10 @@ fn main() -> std::io::Result<()> {
         }
         Command::Backward { from, to } => {
             compute::backward(cli.dir, from.unwrap_or(MAX_PIECES - 1), to)?;
+        }
+        Command::Build { out } => {
+            let graph = compute::build(&cli.dir)?;
+            compute::write_graph(out, &graph)?;
         }
     }
     Ok(())

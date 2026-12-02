@@ -192,6 +192,7 @@ version = "0.1.0"
 name = "jade_graph"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "jade_core",
  "jade_nav",
  "nohash-hasher",

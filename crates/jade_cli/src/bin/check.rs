@@ -81,7 +81,7 @@ fn main() {
 
     // `percent` and `reachable` are independent algorithms over the same
     // question, so agreement between them is evidence both are right.
-    let (numer, denom) = percent(board, queues, Saves::empty(), true);
+    let (numer, denom) = percent(board, queues, Saves::empty(), true, false);
     if numer == success as u64 && denom == total as u64 {
         println!("{OK}percent matches ({numer}/{denom})");
     } else {

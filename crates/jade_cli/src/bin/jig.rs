@@ -95,7 +95,7 @@ pub fn main() {
                 )
                 .unwrap();
 
-                let (n, d) = jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true);
+                let (n, d) = jade_solve::percent::percent(b, sol.expand(), Saves::empty(), true, false);
                 let is_dupe = !seen.insert(missing);
 
                 // println!("{u} {sol}");

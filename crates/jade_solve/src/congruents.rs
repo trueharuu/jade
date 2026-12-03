@@ -130,7 +130,7 @@ pub fn congruents(target: Board, queues: &[Queue], hold: bool) -> Vec<Vec<Move>>
         }
 
         let q = decode(code, n, &mut buf);
-        walk(q, k, hold, 0, None, 0, 0, &mut |order, _| {
+        walk(q, k, hold, false, 0, None, 0, 0, &mut |order, _| {
             orders.push(order);
             false
         });

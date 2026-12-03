@@ -196,7 +196,7 @@ impl Prepared {
 
         let mut needed: Vec<u64> = Vec::new();
         for key in &keys {
-            walk(&key.pieces, k, hold, 0, None, 0, 0, &mut |order, left| {
+            walk(&key.pieces, k, hold, false, 0, None, 0, 0, &mut |order, left| {
                 if save_ok(saves, left, None) {
                     needed.push(order);
                 }
@@ -212,7 +212,7 @@ impl Prepared {
         let mut dead_weight = 0;
         for (i, key) in keys.iter().enumerate() {
             let start = order_ids.len();
-            walk(&key.pieces, k, hold, 0, None, 0, 0, &mut |order, left| {
+            walk(&key.pieces, k, hold, false, 0, None, 0, 0, &mut |order, left| {
                 if save_ok(saves, left, None) {
                     order_ids.push(needed.binary_search(&order).unwrap() as u32);
                 }
@@ -353,6 +353,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
     queue: &[Piece],
     k: usize,
     hold_on: bool,
+    _two_l: bool,
     d: usize,
     hold: Option<Piece>,
     code: u64,
@@ -378,6 +379,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
             queue,
             k,
             hold_on,
+            false,
             d,
             None,
             (code << 3) | h as u64,
@@ -389,6 +391,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
         queue,
         k,
         hold_on,
+        false,
         d + 1,
         hold,
         (code << 3) | active as u64,
@@ -407,6 +410,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
                     queue,
                     k,
                     hold_on,
+                    false,
                     d + 1,
                     Some(active),
                     (code << 3) | h as u64,
@@ -420,6 +424,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
                     queue,
                     k,
                     hold_on,
+                    false,
                     d + 2,
                     Some(active),
                     (code << 3) | queue[d + 1] as u64,

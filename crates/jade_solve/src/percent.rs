@@ -30,8 +30,11 @@ struct Target {
 /// the search runs with no hold, over the placement orders that the queues can
 /// produce. Orders share prefixes, and a prefix is solved once. Queues are cut
 /// to the first `k + 1` pieces, because later pieces cannot matter.
+///
+/// `two_l` determines whether `PC_2` is also considered a goal board,
+/// analogous to [`crate::solve::reachable`].
 #[must_use]
-pub fn percent<I, Q>(board: Board, queues: I, saves: Saves, hold: bool) -> (u64, u64)
+pub fn percent<I, Q>(board: Board, queues: I, saves: Saves, hold: bool, two_l: bool) -> (u64, u64)
 where
     I: IntoIterator<Item = Q>,
     Q: AsRef<[Piece]>,
@@ -85,7 +88,7 @@ where
                 let mut buf = [Piece::T; 12];
                 let q = decode(code, n as usize, &mut buf);
                 let mut out = Vec::new();
-                walk(q, k, hold, 0, None, 0, 0, &mut |order, left| {
+                walk(q, k, hold, two_l, 0, None, 0, 0, &mut |order, left| {
                     if save_ok(saves, left, None) {
                         out.push(order);
                     }
@@ -107,7 +110,7 @@ where
             let mut buf = [Piece::T; 12];
             let q = decode(code, n as usize, &mut buf);
             let ok = targets.iter().any(|t| {
-                walk(q, t.k, hold, 0, None, 0, 0, &mut |order, left| {
+                walk(q, t.k, hold, two_l, 0, None, 0, 0, &mut |order, left| {
                     save_ok(saves, left, None) && t.winners.binary_search(&order).is_ok()
                 })
             });
@@ -142,6 +145,7 @@ pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
     queue: &[Piece],
     k: usize,
     hold_on: bool,
+    two_l: bool,
     d: usize,
     hold: Option<Piece>,
     code: u128,
@@ -166,6 +170,7 @@ pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
             queue,
             k,
             hold_on,
+            two_l,
             d,
             None,
             (code << 3) | h as u128,
@@ -177,6 +182,7 @@ pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
         queue,
         k,
         hold_on,
+        two_l,
         d + 1,
         hold,
         (code << 3) | active as u128,
@@ -195,6 +201,7 @@ pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
                     queue,
                     k,
                     hold_on,
+                    two_l,
                     d + 1,
                     Some(active),
                     (code << 3) | h as u128,
@@ -208,6 +215,7 @@ pub(crate) fn walk<F: FnMut(u128, Option<Piece>) -> bool>(
                     queue,
                     k,
                     hold_on,
+                    two_l,
                     d + 2,
                     Some(active),
                     (code << 3) | queue[d + 1] as u128,

@@ -1,15 +1,13 @@
 use jade_core::piece::Piece;
 use jade_core::board::Board;
+use jade_solve::percent::percent;
 use jade_solve::solve::reachable;
 use jade_solve::saves::Saves;
 use jade_pattern::Pattern;
 
 pub fn weight(p: Pattern) -> usize {
     let queues: Vec<_> = p.expand().into_iter().collect();
-    queues
-        .iter()
-        .filter(|q| reachable(Board::empty(), q, true, Saves::empty(), true))
-        .count()
+    percent(Board::empty(), &queues, Saves::empty(), true, true).0 as usize
 }
 
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -78,7 +76,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // // 7th
     // ge!(3);
 
-    println!("{}", weight(Pattern::parse("O*p7").unwrap()));
+    println!("{}", weight(Pattern::parse("OOIJL").unwrap()));
 
     Ok(())
 }

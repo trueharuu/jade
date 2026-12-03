@@ -627,7 +627,7 @@ mod tests {
     fn held_piece_counts_toward_stop_condition() {
         let context = context(true, false);
         let cells = 0;
-        let k = pieces_to_goal(cells);
+        let k = pieces_to_goal(cells, false);
 
         assert!(context.enough_to_score(cells, k, Some(Piece::T)));
         assert!(!context.enough_to_score(cells, k, None));
@@ -638,7 +638,7 @@ mod tests {
     fn strict_removes_reserved_piece() {
         let context = context(true, true);
         let cells = 0;
-        let k = pieces_to_goal(cells);
+        let k = pieces_to_goal(cells, false);
 
         assert!(context.enough_to_score(cells, k, Some(Piece::T)));
         assert!(context.enough_to_score(cells, k, None));
@@ -648,7 +648,7 @@ mod tests {
     fn disabled_hold_does_not_reserve_a_piece() {
         let context = context(false, false);
         let cells = 0;
-        let k = pieces_to_goal(cells);
+        let k = pieces_to_goal(cells, false);
 
         assert!(context.enough_to_score(cells, k, Some(Piece::T)));
         assert!(context.enough_to_score(cells, k, None));

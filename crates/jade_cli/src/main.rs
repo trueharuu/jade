@@ -383,7 +383,7 @@ pub fn main() {
         } => {
             let board = parse_board(field.as_deref());
             let queues = pattern.expand();
-            let (n, d) = percent(board, queues, save, *hold);
+            let (n, d) = percent(board, queues, save, *hold, false);
             let p = n as f64 / d as f64;
             let mp = minimum_precision(d).max(2) - 2;
             println!("{n}/{d} ({:.mp$}%)", p * 100.0);
@@ -507,7 +507,7 @@ pub fn main() {
                 let queues = pattern.expand();
                 let mut save = Saves::empty();
                 save.add(piece);
-                let (n, d) = percent(board, queues, save, true);
+                let (n, d) = percent(board, queues, save, true, false);
                 let p = n as f64 / d as f64;
                 let mp = minimum_precision(d) - 2;
                 println!("{piece}: {n}/{d} ({:.mp$}%)", p * 100.0);

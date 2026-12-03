@@ -405,6 +405,54 @@ fn read_u64(r: &mut impl Read) -> io::Result<u64> {
     Ok(u64::from_le_bytes(b))
 }
 
+#[derive(Debug, Clone)]
+pub struct Stats {
+    pub nodes: usize,
+    pub edges: usize,
+    pub average_edges_per_node: f64,
+    /// `N_k`: number of nodes of depth k (k pieces placed).
+    pub depth_counts: Vec<u64>,
+    /// `d_k`: average out-degree in layer k, `(edges leaving layer k) / N_k`.
+    pub depth_average_out_degree: Vec<f64>,
+}
+
+#[must_use]
+pub fn stats(graph: &Graph) -> Stats {
+    let nodes = graph.nodes().len();
+    let edges = graph.edge_data().len();
+    // Every node holds exactly 4 filled cells per piece; no full row is
+    // removed, so depth k equals popcount / 4.
+    let mut depth_counts = vec![0u64; MAX_PIECES + 1];
+    let mut depth_out_edges = vec![0u64; MAX_PIECES + 1];
+    for (i, n) in graph.nodes().iter().enumerate() {
+        let depth = (n.0.count_ones() / 4) as usize;
+        let base = i * Piece::NB;
+        let out = u64::from(graph.offsets()[base + Piece::NB] - graph.offsets()[base]);
+        if let Some(slot) = depth_counts.get_mut(depth) {
+            *slot += 1;
+        }
+        if let Some(slot) = depth_out_edges.get_mut(depth) {
+            *slot += out;
+        }
+    }
+    let depth_average_out_degree = depth_counts
+        .iter()
+        .zip(&depth_out_edges)
+        .map(|(&n, &e)| if n == 0 { 0.0 } else { e as f64 / n as f64 })
+        .collect();
+    Stats {
+        nodes,
+        edges,
+        average_edges_per_node: if nodes == 0 {
+            0.0
+        } else {
+            edges as f64 / nodes as f64
+        },
+        depth_counts,
+        depth_average_out_degree,
+    }
+}
+
 #[must_use]
 pub fn human(f: f64) -> String {
     if f < 1e3 {

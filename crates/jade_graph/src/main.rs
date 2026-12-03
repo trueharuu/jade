@@ -38,11 +38,18 @@ fn main() -> std::io::Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Command::Stats => {
-            // want:
-            // nodes in graph
-            // edges in graph
-            // average edges per node
-            // N_k, number of nodes of depth N
+            let graph = compute::build(&cli.dir)?;
+            let stats = compute::stats(&graph);
+            println!("nodes in graph: {}", stats.nodes);
+            println!("edges in graph: {}", stats.edges);
+            println!(
+                "average edges per node: {:.6}",
+                stats.average_edges_per_node
+            );
+            for (k, count) in stats.depth_counts.iter().enumerate() {
+                let d = stats.depth_average_out_degree[k];
+                println!("N_{k}: {count}, d_{k}: {d:.6}");
+            }
         }
         Command::Forward { from, to } => {
             compute::forward(cli.dir, from, to.unwrap_or(MAX_PIECES))?;

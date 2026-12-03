@@ -215,7 +215,7 @@ impl Searcher<'_> {
         let cells_after = cells + CELLS_PER_PIECE;
 
         let save = save_ok(saves, hold_after, self.queue.get(depth_after).copied());
-        let k = pieces_to_goal(cells_after);
+        let k = pieces_to_goal(cells_after, false);
         let extra = usize::from(!saves.is_empty() && hold_after.is_none());
         let in_hold = usize::from(hold_after.is_some());
         let can_continue = self.queue.len().saturating_sub(depth_after) + in_hold >= k + extra;

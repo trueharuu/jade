@@ -1,4 +1,4 @@
-//! Solve.
+#! Solve.
 
 use std::cell::RefCell;
 
@@ -8,9 +8,7 @@ use jade_core::queue::CAP;
 
 use crate::rules::completes_goal;
 use crate::rules::outside_playfield;
-use crate::rules::is_terminal_goal;
 use crate::rules::pieces_to_goal;
-use crate::rules::PC_FULL_CELLS;
 use crate::rules::pruned;
 use crate::saves::Saves;
 use crate::saves::save_ok;
@@ -28,11 +26,11 @@ const HASH_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
 pub use crate::moves::moves;
 pub use crate::rules::PC_2;
 pub use crate::rules::PC_4;
-pub use crate::rules::PC_FULL;
 
 /// Fixed data of one `reachable` call.
 struct Ctx<'a> {
     queue: &'a [Piece],
+    two_l: bool,
     saves: Saves,
     hold: bool,
     /// Generation of this call, shifted into the upper 16 bits.
@@ -59,6 +57,7 @@ impl Solver {
     #[must_use]
     pub fn new() -> Self {
         Self {
+            // The `try_into` cannot fail: the length is `CACHE_LEN`.
             table: vec![0u64; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
             generation: 0,
         }
@@ -96,6 +95,7 @@ impl Solver {
         &mut self,
         board: Board,
         queue: &[Piece],
+        two_l: bool,
         saves: Saves,
         hold: bool,
     ) -> bool {
@@ -113,16 +113,16 @@ impl Solver {
         }
 
         let root = Node::new(board, None, 0);
-        if root.is_goal(saves, queue.first().copied()) {
+        if root.is_goal(two_l, saves, queue.first().copied()) {
             return true;
         }
-        if cells >= PC_FULL_CELLS || root.pruned() {
+        if cells >= 40 || root.pruned() {
             return false;
         }
 
         // Count bound. Hold is empty at the root, so a non-empty `saves` needs
         // one extra piece as the leftover.
-        let k = pieces_to_goal(cells);
+        let k = pieces_to_goal(cells, two_l);
         if queue.len() < k + usize::from(!saves.is_empty()) {
             return false;
         }
@@ -136,13 +136,14 @@ impl Solver {
                         .get(((target - cells) / 4) as usize)
                         .is_some_and(|&p| saves.has(p))
             };
-            if !target_ok(PC_FULL_CELLS) {
+            if !(target_ok(40) || (two_l && target_ok(20))) {
                 return false;
             }
         }
 
         let ctx = Ctx {
             queue,
+            two_l,
             saves,
             hold,
             stamp: self.next_stamp(),
@@ -211,16 +212,17 @@ impl Solver {
 
         // The last placement must fill exactly the 4 empty cells. A legal
         // placement elsewhere (for example above the playfield) does not count.
-        if cells == PC_FULL_CELLS {
+        if cells == 40 {
             if !save_ok(ctx.saves, hold, active) {
                 return false;
             }
-            return completes_goal(board, piece, PC_FULL);
+            return completes_goal(board, piece, PC_4);
         }
 
         // All children share these values. They are checked before `moves`,
         // which is the main cost.
-        let k = pieces_to_goal(cells);
+        let goal20 = ctx.two_l && cells == 20 && save_ok(ctx.saves, hold, active);
+        let k = pieces_to_goal(cells, ctx.two_l);
         // With empty hold and a save set, one more piece must remain as
         // leftover.
         let extra = usize::from(!ctx.saves.is_empty() && hold.is_none());
@@ -229,7 +231,7 @@ impl Solver {
         // that need every queue piece and use hold.
         let in_hold = usize::from(hold.is_some());
         let can_continue = ctx.queue.len() - depth + in_hold >= k + extra;
-        if !can_continue {
+        if !can_continue && !goal20 {
             return false;
         }
 
@@ -238,6 +240,9 @@ impl Solver {
             next |= m.mask();
             next = next.clearshift();
 
+            if goal20 && next == PC_2 {
+                return true;
+            }
             if !can_continue {
                 continue;
             }
@@ -280,15 +285,16 @@ thread_local! {
 /// within that set. The leftover is the hold piece, or the active piece if hold
 /// is empty. An empty `saves` is no restriction.
 ///
-/// A goal is defined to be exactly [`PC_FULL`].
+/// A goal is defined to be exactly [`PC_4`] or either [`PC_2`] or [`PC_4`] if
+/// `two_l` is true.
 ///
 /// Returns `false` if the cell count of `board` is not a multiple of 4.
 /// Panics if `queue` is longer than [`CAP`].
 ///
 /// This uses a thread-local [`Solver`]. Own a `Solver` to avoid the lookup.
 #[must_use]
-pub fn reachable(board: Board, queue: &[Piece], saves: Saves, hold: bool) -> bool {
-    SOLVER.with_borrow_mut(|s| s.reachable(board, queue, saves, hold))
+pub fn reachable(board: Board, queue: &[Piece], two_l: bool, saves: Saves, hold: bool) -> bool {
+    SOLVER.with_borrow_mut(|s| s.reachable(board, queue, two_l, saves, hold))
 }
 
 /// A thin wrapper that stores a `Board`, an optional hold `Piece`, and the
@@ -342,11 +348,16 @@ impl Node {
         pruned(self.board())
     }
 
-    /// Returns whether the board is a recognized PC state and the leftover
-    /// satisfies `save`.
+    /// Returns whether the board is `PC_2` or `PC_4` as `two_l` requires, and
+    /// the leftover satisfies `save`.
     #[must_use]
-    pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
-        is_terminal_goal(self.board()) && save_ok(save, self.hold(), active)
+    pub fn is_goal(&self, two_l: bool, save: Saves, active: Option<Piece>) -> bool {
+        let board = self.board();
+        let is_pc = if two_l {
+            board == PC_2 || board == PC_4
+        } else {
+            board == PC_4
+        };
+        is_pc && save_ok(save, self.hold(), active)
     }
 }
-

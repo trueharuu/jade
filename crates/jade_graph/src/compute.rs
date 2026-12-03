@@ -12,6 +12,7 @@ use std::time::Instant;
 use jade_core::board::Board;
 use jade_core::header::PLAY_LINES;
 use jade_core::piece::Piece;
+use jade_core::placement::Move;
 use rayon::iter::IndexedParallelIterator;
 use rayon::iter::IntoParallelIterator;
 use rayon::iter::IntoParallelRefIterator;
@@ -347,7 +348,8 @@ pub fn write_graph(path: impl AsRef<Path>, graph: &Graph) -> io::Result<()> {
         w.write_all(&o.to_le_bytes())?;
     }
     for e in graph.edge_data() {
-        w.write_all(&e.raw().to_le_bytes())?;
+        w.write_all(&e.0.raw().to_le_bytes())?;
+        w.write_all(&e.1.to_le_bytes())?;
     }
     w.flush()
 }
@@ -378,7 +380,10 @@ pub fn read_graph(path: impl AsRef<Path>) -> io::Result<Graph> {
     }
     let mut edges = Vec::with_capacity(edge_count);
     for _ in 0..edge_count {
-        edges.push(Edge::from_raw(read_u32(&mut r)?));
+        edges.push(Edge(
+            unsafe { Move::from_raw(read_u32(&mut r)?) },
+            read_u32(&mut r)?,
+        ));
     }
 
     Ok(Graph::from_parts(

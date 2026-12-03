@@ -1,5 +1,16 @@
 use jade_core::piece::Piece;
+use jade_core::board::Board;
+use jade_solve::solve::reachable;
+use jade_solve::saves::Saves;
 use jade_pattern::Pattern;
+
+pub fn weight(p: Pattern) -> usize {
+    let queues: Vec<_> = p.expand().into_iter().collect();
+    queues
+        .iter()
+        .filter(|q| reachable(Board::empty(), q, true, Saves::empty(), true))
+        .count()
+}
 
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // weights generator
@@ -16,12 +27,13 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     macro_rules! ge {
         (1) => {
-            let xx = Piece::ALL
+            let xx: Vec<_> = Piece::ALL
                 .iter()
-                .map(|x| Pattern::parse(&format!("{x}*p{}", 7 - 1)).unwrap())
-                // .flatten()
+                .map(|x| {
+                    Pattern::parse(&format!("{x}*p{}", 7 - 1)).unwrap()
+                })
                 .map(weight)
-                .collect::<Vec<_>>();
+                .collect();
             let m = xx.iter().max().unwrap();
             println!(
                 "null\t{}",
@@ -33,10 +45,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         ($l:literal) => {
             for c in Pattern::parse(&format!("*c{}", $l - 1))? {
-                let xx = Piece::ALL
+                let xx: Vec<_> = Piece::ALL
                     .iter()
-                    .map(|x| Pattern::parse(&format!("{x}[{c}]!*p{}", 7 - $l)).unwrap())
-                    // .flatten()
+                    .map(|x| {
+                        Pattern::parse(&format!("{x}[{c}]!*p{}", 7 - $l)).unwrap()
+                    })
                     .map(weight)
                     .collect::<Vec<_>>();
                 let m = xx.iter().max().unwrap();
@@ -50,24 +63,22 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         };
     }
-    // 1st
-    ge!(7);
-    // 2nd
-    ge!(4);
-    // 3rd
-    ge!(1);
-    // 4th
-    ge!(5);
-    // 5th
-    ge!(2);
-    // 6th
-    ge!(6);
-    // 7th
-    ge!(3);
+    // // 1st
+    // ge!(7);
+    // // 2nd
+    // ge!(4);
+    // // 3rd
+    // ge!(1);
+    // // 4th
+    // ge!(5);
+    // // 5th
+    // ge!(2);
+    // // 6th
+    // ge!(6);
+    // // 7th
+    // ge!(3);
+
+    println!("{}", weight(Pattern::parse("O*p7").unwrap()));
 
     Ok(())
-}
-
-pub fn weight(p: Pattern) -> usize {
-    p.expand().len()
 }

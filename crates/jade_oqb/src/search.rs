@@ -115,7 +115,7 @@ impl SearchContext {
         // stops when the field, queue, and hold have exactly enough pieces.
         let hold_count = usize::from(self.hold_enabled && hold.is_some());
         let extra = usize::from(self.hold_enabled && !self.strict);
-        let need = pieces_to_goal(cells) + extra;
+        let need = pieces_to_goal(cells, false) + extra;
         queue_len + hold_count >= need
     }
 
@@ -597,7 +597,7 @@ fn update_state(state: &ScoreState, board: Board, mv: Move) -> ScoreState {
 }
 
 const fn max_leaf_score(cells: u32) -> u64 {
-    let r = pieces_to_goal(cells) as u64;
+    let r = pieces_to_goal(cells, false) as u64;
     if r == 0 { 5400 } else { 2400 * (r - 1) + 5400 }
 }
 

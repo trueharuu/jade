@@ -67,8 +67,12 @@ pub const fn outside_playfield(board: Board) -> bool {
 /// must test that separately.
 #[inline(always)]
 #[must_use]
-pub const fn pieces_to_goal(cells: u32) -> usize {
-    ((PC_FULL_CELLS - cells) / 4) as usize
+pub const fn pieces_to_goal(cells: u32, two_l: bool) -> usize {
+    if two_l && cells <= 20 {
+        ((20 - cells) / 4) as usize
+    } else {
+        ((PC_FULL_CELLS - cells) / 4) as usize
+    }
 }
 
 /// Returns whether placing `piece` on `board` reaches `goal`.

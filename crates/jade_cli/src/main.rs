@@ -369,7 +369,7 @@ pub fn main() {
             }
 
             let queue = &queues.first().unwrap();
-            if solve::reachable(board, queue, save, *hold) {
+            if solve::reachable(board, queue, false, save, *hold) {
                 std::process::exit(0);
             }
             std::process::exit(1);

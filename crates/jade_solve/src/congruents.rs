@@ -53,7 +53,7 @@ struct Memo {
     /// States already proved unable to reach the target, as (order, board).
     ///
     /// `Board` carries no `Hash`, so the raw `u64` is used instead.
-    dead: FxHashSet<(u128, u64)>,
+    dead: FxHashSet<(u64, u64)>,
 }
 
 /// Returns every move sequence that builds `target` from the empty field
@@ -101,14 +101,14 @@ pub fn congruents(target: Board, queues: &[Queue], hold: bool) -> Vec<Vec<Move>>
     let keep = k + 1;
 
     // Group equal truncated queues. A key is (3 bits per piece, length).
-    let mut keys: Vec<(u128, u8)> = queues
+    let mut keys: Vec<(u64, u8)> = queues
         .iter()
         .map(|q| {
             let n = q.len().min(keep);
             let code = q
                 .prefix(n)
                 .iter()
-                .fold(0u128, |c, &p| (c << PIECE_BITS) | p as u128);
+                .fold(0u64, |c, &p| (c << PIECE_BITS) | p as u64);
             (code, n as u8)
         })
         .collect();
@@ -120,7 +120,7 @@ pub fn congruents(target: Board, queues: &[Queue], hold: bool) -> Vec<Vec<Move>>
     // Resolve hold into piece orders. Every queue contributes the orders its
     // schedules can produce, and an order that several queues share is solved
     // once.
-    let mut orders: Vec<u128> = Vec::new();
+    let mut orders: Vec<u64> = Vec::new();
     let mut buf = [Piece::T; DECODE_BUF];
     for &(code, n) in &keys {
         let n = n as usize;
@@ -183,7 +183,7 @@ pub fn congruents(target: Board, queues: &[Queue], hold: bool) -> Vec<Vec<Move>>
 ///
 /// A key of all `T` bits decodes the same at several lengths, so the length
 /// is the caller's to keep. The caller must pass the same `n` it packed with.
-fn decode(code: u128, n: usize, buf: &mut [Piece; DECODE_BUF]) -> &[Piece] {
+fn decode(code: u64, n: usize, buf: &mut [Piece; DECODE_BUF]) -> &[Piece] {
     for (i, x) in buf.iter_mut().take(n).enumerate() {
         *x = piece_from_index(((code >> (PIECE_BITS * (n - 1 - i) as u32)) & 7) as u8);
     }
@@ -201,13 +201,13 @@ fn decode(code: u128, n: usize, buf: &mut [Piece; DECODE_BUF]) -> &[Piece] {
 /// The depth is redundant given the suffix length, but it keeps the packing
 /// unambiguous when the remainder is empty and every piece is `T`. The order
 /// carries a leading 1 bit for the same reason.
-fn key(board: Board, seq: &[Piece], d: usize) -> (u128, u64) {
-    let mut code = 1u128;
+fn key(board: Board, seq: &[Piece], d: usize) -> (u64, u64) {
+    let mut code: u64 = 1;
     for &p in seq {
-        code = (code << PIECE_BITS) | p as u128;
+        code = (code << PIECE_BITS) | p as u64;
     }
 
-    (code ^ ((d as u128) << 40), board.0)
+    (code ^ ((d as u64) << 40), board.0)
 }
 
 /// Extends `path` from `board`, placing `seq` in order and collecting every

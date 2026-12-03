@@ -71,6 +71,10 @@ pub enum Command {
         /// Whether to support hold.
         #[arg(long, default_value_t = Hold(true))]
         hold: Hold,
+
+        /// Whether to allow 2-line PCs to count as a success.
+        #[arg(long)]
+        two_line: bool,
     },
 
     /// Returns the proportion of queues that can perform a perfect clear on the
@@ -86,10 +90,12 @@ pub enum Command {
         /// Pieces allowed as the final hold.
         #[arg(short, long, default_value_t = Saves::empty())]
         save: Saves,
-
         /// Whether to support hold.
         #[arg(long, default_value_t = Hold(true))]
         hold: Hold,
+        /// Whether to allow 2-line PCs to count as a success.
+        #[arg(long)]
+        two_line: bool,
     },
 
     /// Finds all setups of `n` pieces that have some probability (or higher) of
@@ -358,6 +364,7 @@ pub fn main() {
             field,
             save,
             hold,
+            two_line
         } => {
             let board = parse_board(field.as_deref());
 
@@ -369,7 +376,7 @@ pub fn main() {
             }
 
             let queue = &queues.first().unwrap();
-            if solve::reachable(board, queue, false, save, *hold) {
+            if solve::reachable(board, queue, two_line, save, *hold) {
                 std::process::exit(0);
             }
             std::process::exit(1);
@@ -380,10 +387,11 @@ pub fn main() {
             field,
             save,
             hold,
+            two_line,
         } => {
             let board = parse_board(field.as_deref());
             let queues = pattern.expand();
-            let (n, d) = percent(board, queues, save, *hold, false);
+            let (n, d) = percent(board, queues, save, *hold, two_line);
             let p = n as f64 / d as f64;
             let mp = minimum_precision(d).max(2) - 2;
             println!("{n}/{d} ({:.mp$}%)", p * 100.0);

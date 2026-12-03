@@ -227,12 +227,12 @@ impl Prepared {
         }
 
         // A fixed shuffle, so that the first queues tested are not alike.
-        let mut rng = 0x9E37_79B9_7F4A_7C15u128;
+        let mut rng = 0x9E37_79B9_7F4A_7C15u64;
         for i in (1..probe_order.len()).rev() {
             rng ^= rng << 13;
             rng ^= rng >> 7;
             rng ^= rng << 17;
-            probe_order.swap(i, (rng % (i as u128 + 1)) as usize);
+            probe_order.swap(i, (rng % (i as u64 + 1)) as usize);
         }
 
         Self {

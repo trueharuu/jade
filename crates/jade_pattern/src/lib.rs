@@ -837,3 +837,12 @@ impl Display for Condition {
         }
     }
 }
+
+impl IntoIterator for Pattern {
+    type Item = Queue;
+    type IntoIter = std::collections::btree_set::IntoIter<Queue>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.expand().into_iter()
+    }
+}

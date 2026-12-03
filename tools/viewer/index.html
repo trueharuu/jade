@@ -76,7 +76,7 @@
       color: var(--text);
       background: #3b4252;
       border: 1px solid #4c566a;
-      border-radius: 4px;
+      border-radius: 0px;
       padding: 4px 10px;
       cursor: pointer;
     }
@@ -128,7 +128,7 @@
       gap: 12px;
       margin: 40px;
       border: 2px dashed #4c566a;
-      border-radius: 8px;
+      border-radius: 0px;
       color: var(--muted);
     }
 
@@ -215,7 +215,7 @@
     .card {
       background: var(--card);
       border: 1px solid var(--line);
-      border-radius: 3px;
+      border-radius: 0px;
       padding: 6px;
       display: flex;
       flex-direction: column;
@@ -229,7 +229,8 @@
       cursor: pointer;
     }
 
-    .sv:not(.open) figure:nth-child(n+2) {
+    .sv:not(.open) .steps,
+    .sv.open .unglued {
       display: none;
     }
 
@@ -355,7 +356,8 @@
       align-items: flex-start;
     }
 
-    .row figure {
+    .row figure,
+    .row .steps {
       margin: 0;
       display: flex;
       flex-direction: column;
@@ -363,9 +365,28 @@
       gap: 3px;
     }
 
+    .row .steps {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
     .row .b td {
       width: calc(var(--c) * .72);
       height: calc(var(--c) * .72);
+    }
+
+    .seq {
+      display: none;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2px 6px;
+      max-width: calc(var(--c) * 18);
+      font-size: 9px;
+    }
+
+    .sv:not(.open) .seq {
+      display: flex;
     }
 
     figcaption {
@@ -432,7 +453,7 @@
     const decode = TF.decoder.decode;
 
     // ---------- Parser ----------
-    // Node: t=0 branch, 1 solve, 2 capped, 3 partial. f fumen, l leaves, c cost, e events, r reveal piece, k children.
+    // Node: t=0 branch, 1 solve, 2 capped, 3 partial. f unglued|original fumen, l leaves, c cost, e events, r reveal piece, k children.
     // Line kinds (after stripping leading tabs T):
     //   1 char                 -> reveal for the next node line
     //   2 fields (leaves,cost) -> capped; empty fumen adds one tab, so depth = T - 1
@@ -523,26 +544,31 @@
       try {
         if (n.t === 2)
           return `${rv}<div class="x" title="${n.l} leaves, cost ${n.c}">✕</div>`;
-        const pages = decode(n.f);
+        const [u, g] = n.f.split('|');
+        const unglued = filled(decode(u)[0]);
+        const pages = decode(g);
         if (n.t === 0) {
-          const f = filled(pages[0]);
           const pill = n.k.length ? `<span class="pill">${n.k.length}</span>` : '';
-          return `${rv}${boardHTML(f, Math.max(MIN_ROWS, height(f)))}` +
+          return `${rv}${boardHTML(unglued, Math.max(MIN_ROWS, height(unglued)))}` +
             `<div class="sc"><b>${fmt(n.l ? n.c / n.l : 0)}</b><small>${fmt(n.c)} / ${n.l}</small></div>${pill}`;
         }
         const fs = pages.map(filled);
-        const rows = Math.max(MIN_ROWS, ...fs.map(height));
+        const rows = Math.max(MIN_ROWS, height(unglued), ...fs.map(height));
         // Events cover the whole path from the root. The last pages.length events match the pages.
         const ev = n.e ? n.e.split(', ') : [];
         const off = Math.max(0, ev.length - pages.length);
         const row = fs.map((f, i) => {
-          const e = ev[off + i] ?? '';
+          const raw = ev[off + i] ?? '';
+          const e = raw === '0' ? '' : raw;
           return `<figure>${boardHTML(f, rows)}<figcaption class="${evClass(e)}">${e}</figcaption></figure>`;
         }).join('');
-        // Collapsed solve cards show only the first placement (CSS hides the rest).
+        const seq = ev.slice(off).filter(e => e !== '0').map(e => `<span class="${evClass(e)}">${e}</span>`).join('');
+        const seqHTML = seq ? `<div class="seq">${seq}</div>` : '';
         const pill = fs.length > 1 ? `<span class="pill">${fs.length - 1}</span>` : '';
         const partial = n.t === 3 ? `<span class="pill">partial</span>` : '';
-        return `${rv}<div class="row">${row}</div><div class="sc"><b>${fmt(n.c)}</b><small>score</small></div>${partial}${pill}`;
+        return `${rv}<div class="row"><figure class="unglued">${boardHTML(unglued, rows)}</figure>` +
+          `<div class="steps">${row}</div></div>${seqHTML}` +
+          `<div class="sc"><b>${fmt(n.c)}</b><small>score</small></div>${partial}${pill}`;
       } catch (err) {
         return `${rv}<div class="err">Cannot decode fumen</div>`;
       }
@@ -552,7 +578,7 @@
       const el = document.createElement('div');
       el.className = 'n';
       const card = document.createElement('div');
-      card.className = 'card ' + ['br', 'sv', 'cap'][n.t];
+      card.className = 'card ' + ['br', 'sv', 'cap', 'sv'][n.t];
       card.innerHTML = cardHTML(n);
       card._n = n;
       n.card = card;
@@ -571,7 +597,7 @@
       n.card.classList.add('open');
     }
     function toggle(n) {
-      if (n.t === 1) { n.card.classList.toggle('open'); return; }
+      if (n.t === 1 || n.t === 3) { n.card.classList.toggle('open'); return; }
       if (!n.k || !n.k.length) return;
       if (n.kids) { n.kids.remove(); n.kids = null; n.card.classList.remove('open'); }
       else addKids(n, 1);

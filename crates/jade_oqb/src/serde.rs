@@ -4,14 +4,22 @@ use std::io::Write;
 use std::io::{self};
 
 use jade_solve::fumen::encode_placements;
+use jade_solve::fumen::unglue;
 
 use crate::Decision;
 use crate::decision::DecisionKind;
 
+fn fumen_field(b: jade_core::board::Board, m: &[jade_core::placement::Move]) -> String {
+    let glued = encode_placements(&b, m);
+    let unglued = unglue(&glued).expect("encoded placements can be unglued");
+    format!("{unglued}|{glued}")
+}
+
 impl Decision {
     /// Writes the decision tree in a simple indented format.
     ///
-    /// Boards are shown as fumens produced by `encode_placements`.
+    /// The fumen field holds the unglued view and the original placement
+    /// fumen, separated by `|`.
     pub fn write_indented<W: Write>(
         &self,
         output: &mut W,
@@ -30,7 +38,7 @@ impl Decision {
                     output,
                     "{}{}\t{}\t{}",
                     pad,
-                    encode_placements(&field, &[*mv]),
+                    fumen_field(field, &[*mv]),
                     self.leaves(),
                     self.cost
                 )?;
@@ -62,7 +70,7 @@ impl Decision {
                     output,
                     "{}{}\t{}\t{}\t{}\tpartial",
                     pad,
-                    encode_placements(&field, steps.as_slice()),
+                    fumen_field(field, steps.as_slice()),
                     self.leaves(),
                     self.cost,
                     events
@@ -86,7 +94,7 @@ impl Decision {
                     output,
                     "{}{}\t{}\t{}\t{}",
                     pad,
-                    encode_placements(&field, steps.as_slice()),
+                    fumen_field(field, steps.as_slice()),
                     self.leaves(),
                     self.cost,
                     events

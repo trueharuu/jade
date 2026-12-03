@@ -6,6 +6,7 @@ use jade_core::piece::Piece;
 
 use crate::Saves;
 use crate::moves::moves;
+use crate::rules::PC_2;
 use crate::rules::PC_FULL;
 use crate::rules::PC_FULL_CELLS;
 use crate::rules::outside_playfield;
@@ -49,6 +50,13 @@ where
             k: ((PC_FULL_CELLS - cells) / 4) as usize,
             winners: Vec::new(),
         });
+        if two_l && cells < PC_FULL_CELLS {
+            targets.push(Target {
+                goal: PC_2,
+                k: ((PC_FULL_CELLS - cells) / 4) as usize,
+                winners: Vec::new(),
+            });
+        }
     }
 
     // Only the first `k + 1` pieces matter. `PC_4` has the largest `k`.

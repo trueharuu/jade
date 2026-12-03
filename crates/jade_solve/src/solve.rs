@@ -15,16 +15,12 @@ use crate::rules::pruned;
 use crate::saves::Saves;
 use crate::saves::save_ok;
 
-#[cfg(not(feature = "six-line"))]
 /// Failure cache size is `2^CACHE_BITS` words (128 KB at 14 bits).
 const CACHE_BITS: u32 = 14;
-#[cfg(not(feature = "six-line"))]
 const CACHE_LEN: usize = 1 << CACHE_BITS;
-#[cfg(not(feature = "six-line"))]
 /// A `Node` uses 48 bits. The upper 16 bits of a cache word hold the
 /// generation.
 const KEY_MASK: u64 = (1 << 48) - 1;
-#[cfg(not(feature = "six-line"))]
 const HASH_MUL: u64 = 0x9E37_79B9_7F4A_7C15;
 
 // These keep the paths that existed before the module split working for
@@ -48,10 +44,7 @@ struct Ctx<'a> {
 /// The search stops at the first success. Every cached node is therefore a
 /// failed node, and no value is stored. A lost cache entry only costs time.
 pub struct Solver {
-    #[cfg(not(feature = "six-line"))]
     table: Box<[u64; CACHE_LEN]>,
-    #[cfg(feature = "six-line")]
-    seen_set: std::collections::HashSet<u128>,
     generation: u16,
 }
 
@@ -66,10 +59,7 @@ impl Solver {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            #[cfg(not(feature = "six-line"))]
             table: vec![0u64; CACHE_LEN].into_boxed_slice().try_into().unwrap(),
-            #[cfg(feature = "six-line")]
-            seen_set: std::collections::HashSet::new(),
             generation: 0,
         }
     }
@@ -79,17 +69,13 @@ impl Solver {
     fn next_stamp(&mut self) -> u64 {
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
-            #[cfg(not(feature = "six-line"))]
             self.table.fill(0);
-            #[cfg(feature = "six-line")]
-            self.seen_set.clear();
             self.generation = 1;
         }
         u64::from(self.generation) << 48
     }
 
     /// Returns `true` if `word` is already cached. Otherwise stores it.
-    #[cfg(not(feature = "six-line"))]
     #[inline(always)]
     fn seen(&mut self, word: u64) -> bool {
         // The index is below `CACHE_LEN` by construction (top `CACHE_BITS`
@@ -100,17 +86,6 @@ impl Solver {
             true
         } else {
             *slot = word;
-            false
-        }
-    }
-
-    #[cfg(feature = "six-line")]
-    #[inline(always)]
-    fn seen(&mut self, word: u128) -> bool {
-        if self.seen_set.contains(&word) {
-            true
-        } else {
-            self.seen_set.insert(word);
             false
         }
     }
@@ -277,19 +252,8 @@ impl Solver {
             if child.pruned() {
                 continue;
             }
-            #[cfg(not(feature = "six-line"))]
-            if self.seen(child.0 as u64 | ctx.stamp) {
+            if self.seen(child.0 | ctx.stamp) {
                 continue;
-            }
-            #[cfg(feature = "six-line")]
-            {
-                let key = child.board().0
-                    | (child.hold().map_or(0u128, |p| u128::from(p as u8) + 1) << 60)
-                    | (u128::from(child.depth()) << 64)
-                    | (u128::from(ctx.stamp >> 48) << 68);
-                if self.seen(key) {
-                    continue;
-                }
             }
             if self.search(ctx, &child) {
                 return true;
@@ -316,8 +280,7 @@ thread_local! {
 /// within that set. The leftover is the hold piece, or the active piece if hold
 /// is empty. An empty `saves` is no restriction.
 ///
-/// A goal is defined to be exactly [`PC_4`] or either [`PC_2`] or [`PC_4`] if
-/// `two_l` is true.
+/// A goal is defined to be exactly [`PC_FULL`].
 ///
 /// Returns `false` if the cell count of `board` is not a multiple of 4.
 /// Panics if `queue` is longer than [`CAP`].
@@ -334,19 +297,17 @@ pub fn reachable(board: Board, queue: &[Piece], saves: Saves, hold: bool) -> boo
 /// Layout: board bits 0..40, hold bits 40..44 (0 = empty, else piece + 1),
 /// depth bits 44..48. Bits 48..64 are zero.
 #[repr(transparent)]
-#[cfg(not(feature = "six-line"))]
-pub struct Node(u128);
+pub struct Node(u64);
 
-#[cfg(not(feature = "six-line"))]
 impl Node {
     /// New node.
     #[must_use]
     pub const fn new(board: Board, hold: Option<Piece>, depth: u8) -> Self {
         let hold = match hold {
-            Some(p) => p as u128 + 1,
+            Some(p) => p as u64 + 1,
             None => 0,
         };
-        let depth = depth as u128;
+        let depth = depth as u64;
         Node(board.0 | (hold << 40) | (depth << 44))
     }
 
@@ -389,52 +350,3 @@ impl Node {
     }
 }
 
-#[cfg(feature = "six-line")]
-#[derive(Clone, Copy)]
-/// A node in the six-line search tree.
-pub struct Node {
-    board: Board,
-    hold: Option<Piece>,
-    depth: u8,
-}
-
-#[cfg(feature = "six-line")]
-impl Node {
-    /// New node.
-    #[must_use]
-    pub const fn new(board: Board, hold: Option<Piece>, depth: u8) -> Self {
-        Self { board, hold, depth }
-    }
-
-    /// Board.
-    #[must_use]
-    pub const fn board(&self) -> Board {
-        self.board
-    }
-
-    /// Hold.
-    #[must_use]
-    pub const fn hold(&self) -> Option<Piece> {
-        self.hold
-    }
-
-    /// Depth.
-    #[must_use]
-    pub const fn depth(&self) -> u8 {
-        self.depth
-    }
-
-    /// Returns whether the board can never reach any goal.
-    #[inline]
-    #[must_use]
-    pub const fn pruned(&self) -> bool {
-        pruned(self.board())
-    }
-
-    /// Returns whether the board is a recognized PC state and the leftover
-    /// satisfies `save`.
-    #[must_use]
-    pub fn is_goal(&self, save: Saves, active: Option<Piece>) -> bool {
-        is_terminal_goal(self.board()) && save_ok(save, self.hold(), active)
-    }
-}

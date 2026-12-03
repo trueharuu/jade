@@ -52,8 +52,8 @@ struct Ctx {
 struct Memo {
     /// States already proved unable to reach the target, as (order, board).
     ///
-    /// `Board` carries no `Hash`, so the raw `u128` is used instead.
-    dead: FxHashSet<(u128, u128)>,
+    /// `Board` carries no `Hash`, so the raw `u64` is used instead.
+    dead: FxHashSet<(u128, u64)>,
 }
 
 /// Returns every move sequence that builds `target` from the empty field
@@ -201,7 +201,7 @@ fn decode(code: u128, n: usize, buf: &mut [Piece; DECODE_BUF]) -> &[Piece] {
 /// The depth is redundant given the suffix length, but it keeps the packing
 /// unambiguous when the remainder is empty and every piece is `T`. The order
 /// carries a leading 1 bit for the same reason.
-fn key(board: Board, seq: &[Piece], d: usize) -> (u128, u128) {
+fn key(board: Board, seq: &[Piece], d: usize) -> (u128, u64) {
     let mut code = 1u128;
     for &p in seq {
         code = (code << PIECE_BITS) | p as u128;

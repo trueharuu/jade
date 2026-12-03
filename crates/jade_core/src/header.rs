@@ -7,25 +7,13 @@ use crate::rotation::Rotation;
 /// Board width.
 pub const WIDTH: i32 = 10;
 /// Board height.
-#[cfg(feature = "six-line")]
-pub const LINES: i32 = 8;
-/// Board height.
-#[cfg(not(feature = "six-line"))]
 pub const LINES: i32 = 6;
 /// Bit count.
-#[cfg(feature = "six-line")]
-pub const BITS: u32 = 80;
-/// Bit count.
-#[cfg(not(feature = "six-line"))]
 pub const BITS: u32 = 60;
 /// Full board mask.
-pub const MASK: u128 = (1u128 << BITS) - 1;
+pub const MASK: u64 = (1u64 << BITS) - 1;
 
 /// Rows of the play field. The rows above it are a piece movement margin.
-#[cfg(feature = "six-line")]
-pub const PLAY_LINES: i32 = 6;
-/// Rows of the play field. The rows above it are a piece movement margin.
-#[cfg(not(feature = "six-line"))]
 pub const PLAY_LINES: i32 = 4;
 
 /// Spawn column.
@@ -36,18 +24,18 @@ pub const SPAWN_Y: i32 = 4;
 /// One full row of `WIDTH` bits at `row`.
 #[inline]
 #[must_use]
-pub const fn row_word(row: i32) -> u128 {
-    ((1u128 << WIDTH as u32) - 1) << (row * WIDTH) as u32
+pub const fn row_word(row: i32) -> u64 {
+    ((1u64 << WIDTH as u32) - 1) << (row * WIDTH) as u32
 }
 
 /// All bits in column `x` across all `LINES` rows.
 #[inline]
 #[must_use]
-pub const fn col_mask(x: i32) -> u128 {
-    let mut w = 0u128;
+pub const fn col_mask(x: i32) -> u64 {
+    let mut w = 0u64;
     let mut row = 0;
     while row < LINES {
-        w |= 1u128 << (row * WIDTH + x) as u32;
+        w |= 1u64 << (row * WIDTH + x) as u32;
         row += 1;
     }
     w
@@ -56,8 +44,8 @@ pub const fn col_mask(x: i32) -> u128 {
 /// Mask covering columns `[0, n)`.
 #[inline]
 #[must_use]
-pub const fn cols_below(n: i32) -> u128 {
-    let mut w = 0u128;
+pub const fn cols_below(n: i32) -> u64 {
+    let mut w = 0u64;
     let mut c = 0;
     while c < n {
         w |= col_mask(c);
@@ -69,8 +57,8 @@ pub const fn cols_below(n: i32) -> u128 {
 /// Mask covering rows `[0, n)`.
 #[inline]
 #[must_use]
-pub const fn rows_below(n: i32) -> u128 {
-    let mut w = 0u128;
+pub const fn rows_below(n: i32) -> u64 {
+    let mut w = 0u64;
     let mut row = 0;
     while row < n {
         w |= row_word(row);
@@ -83,7 +71,7 @@ pub const fn rows_below(n: i32) -> u128 {
 /// shift by `dx` columns.
 #[inline]
 #[must_use]
-pub const fn dx_mask(dx: i32) -> u128 {
+pub const fn dx_mask(dx: i32) -> u64 {
     if dx > 0 {
         MASK & !cols_below(dx)
     } else if dx < 0 {
@@ -122,8 +110,8 @@ pub const fn frame_min_y(p: usize, r: usize) -> i32 {
 /// A cell at raw row offset `y` lands at board row `cy + y`, so the lock
 /// rule is `cy + min_y >= 0` and `cy + max_y <= 3`. The columns are
 /// bounded by the placement plane itself and are not part of this mask.
-pub const LANDED_OK: [[u128; Rotation::NB]; Piece::NB] = const {
-    let mut out = [[0u128; Rotation::NB]; Piece::NB];
+pub const LANDED_OK: [[u64; Rotation::NB]; Piece::NB] = const {
+    let mut out = [[0u64; Rotation::NB]; Piece::NB];
 
     let mut p = 0;
     while p < Piece::NB {

@@ -5,9 +5,6 @@ use jade_core::placement::Move;
 use jade_core::rotation::Rotation;
 use jade_core::spin::Spin;
 
-#[cfg(feature = "six-line")]
-pub const MAX_PIECES: usize = 15;
-#[cfg(not(feature = "six-line"))]
 pub const MAX_PIECES: usize = 10;
 
 pub const SHARDS: usize = 1 << 12;
@@ -18,7 +15,7 @@ pub struct Node(pub u64);
 impl Node {
     #[must_use]
     pub const fn new(board: Board) -> Self {
-        Self((board.0 & MASK) as u64)
+        Self(board.0 & MASK)
     }
 }
 

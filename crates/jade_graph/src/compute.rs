@@ -65,7 +65,7 @@ pub fn forward(dir: impl AsRef<Path>, from: usize, to: usize) -> io::Result<()> 
 
             let r = read_stage_chunks(&prev_path, 1 << 14, |chunk| {
                 chunk.par_iter().for_each(|&k| {
-                    let b = Board(u128::from(k));
+                    let b = Board(k);
                     counter.inc();
 
                     for piece in Piece::ALL {
@@ -148,7 +148,7 @@ pub fn backward(dir: impl AsRef<Path>, from: usize, to: usize) -> io::Result<()>
 
             let r = read_stage_chunks(&stage_path, 1 << 14, |chunk| {
                 chunk.par_iter().for_each(|&k| {
-                    let b = Board(u128::from(k));
+                    let b = Board(k);
                     counter.inc();
 
                     for piece in Piece::ALL {
@@ -263,7 +263,7 @@ pub fn build(dir: impl AsRef<Path>) -> io::Result<Graph> {
         let Some(piece) = Piece::from_u8((idx % Piece::NB) as u8) else {
             return;
         };
-        let b = Board(u128::from(nodes[node].0));
+        let b = Board(nodes[node].0);
         let mut n = 0u32;
         for mv in &jade_nav::moves::<true>(b, piece) {
             let nx = (b | mv.mask()).clearshift();
@@ -292,7 +292,7 @@ pub fn build(dir: impl AsRef<Path>) -> io::Result<Graph> {
     let nodes_ref = &nodes;
     let offsets_ref = &offsets;
     (0..node_count).into_par_iter().for_each(move |node| {
-        let b = Board(u128::from(nodes_ref[node].0));
+        let b = Board(nodes_ref[node].0);
         let mut pos = offsets_ref[node * Piece::NB] as usize;
         for piece in Piece::ALL {
             for mv in &jade_nav::moves::<true>(b, piece) {

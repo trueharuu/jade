@@ -8,8 +8,5 @@ jade_core = { version = "0.1.0", path = "../jade_core" }
 jade_solve = { version = "0.1.0", path = "../jade_solve" }
 rustc-hash = "2"
 
-[features]
-six-line = []
-
 [lints]
 workspace = true

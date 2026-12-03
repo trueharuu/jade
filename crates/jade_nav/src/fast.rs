@@ -104,7 +104,7 @@ pub fn generate<const P: Piece, const SPINS: bool>(board: &Board) -> Moves {
     });
 
     search[0].set(sx, sy);
-    unsearched[0].0 &= !(1u128 << (sy * 10 + sx));
+    unsearched[0].0 &= !(1u64 << (sy * 10 + sx));
     none_spin[0].set(sx, sy);
 
     if !SPINS {

@@ -26,7 +26,6 @@ pub fn cutoffs(placed: usize, see: usize, bag: Bag) -> Vec<u64> {
     // Each level consumes one visible piece and reveals one bag piece. The
     // suffix can finish after `CAP - placed - see` levels, because `CAP` is
     // the goal piece count plus the hold. Add one level for the root cutoff.
-    // `CAP` is 11 in a four-row build and 16 in a six-row build.
     let count = (CAP + 1).saturating_sub(placed + see).max(1);
     let mut cutoffs = vec![0u64; count];
     *cutoffs.last_mut().expect("at least one cutoff") = 1;
@@ -83,18 +82,13 @@ mod tests {
 
     use super::*;
 
-    /// The cutoff count must follow the queue capacity of the active build.
-    /// A four-row build has one cutoff here; a six-row build needs five.
+    /// The cutoff count must follow the queue capacity.
     #[test]
     fn cutoffs_follow_queue_capacity() {
         let bag = Bag::from_str("SZ").unwrap();
         let cutoffs = cutoffs(6, 6, bag);
 
-        #[cfg(feature = "six-line")]
-        assert_eq!(cutoffs.len(), 5);
-        #[cfg(not(feature = "six-line"))]
         assert_eq!(cutoffs.len(), 1);
-
         assert_eq!(cutoffs.last(), Some(&1));
     }
 }

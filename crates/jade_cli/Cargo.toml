@@ -15,8 +15,5 @@ jade_score = { version = "0.1.0", path = "../jade_score" }
 jade_solve = { version = "0.1.0", path = "../jade_solve" }
 rayon = "1.12.0"
 
-[features]
-six-line = []
-
 [lints]
 workspace = true

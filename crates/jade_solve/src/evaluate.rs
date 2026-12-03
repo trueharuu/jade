@@ -433,7 +433,7 @@ fn walk<F: FnMut(u64, Option<Piece>) -> bool>(
 /// Solves the orders `codes` (sorted, unique, `k` pieces each) from `boards`
 /// with no hold. `win[i]` is set for the orders that reach a perfect clear. All
 /// `codes` share the prefix of length `depth`. `win` is zero at the start.
-fn expand(boards: &[u128], codes: &[u64], win: &mut [bool], depth: usize, k: usize) {
+fn expand(boards: &[u64], codes: &[u64], win: &mut [bool], depth: usize, k: usize) {
     let shift = 3 * (k - 1 - depth);
     let mut lo = 0;
     while lo < codes.len() {

@@ -11,8 +11,5 @@ nohash-hasher = "0.2.0"
 parking_lot = "0.12"
 rayon = "1.12.0"
 
-[features]
-six-line = ["jade_core/six-line", "jade_nav/six-line"]
-
 [lints]
 workspace = true

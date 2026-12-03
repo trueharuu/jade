@@ -244,7 +244,7 @@ fn decode_multiset(key: u128, buf: &mut [Piece; 10]) -> usize {
 /// map entry and a new box.
 struct Memo {
     index: NoHashMap<u64, u32>,
-    sets: Vec<Vec<u128>>,
+    sets: Vec<Vec<u64>>,
 }
 
 impl Memo {
@@ -299,11 +299,11 @@ struct Scratch {
     /// The arena indices of the parent sets, one list per last piece.
     parents: [Vec<u32>; 7],
     /// The parent sets of the current group, sorted and unique.
-    merged: Vec<u128>,
+    merged: Vec<u64>,
     /// The boards after the last piece, one set per last piece.
-    step: [Vec<u128>; 7],
+    step: [Vec<u64>; 7],
     /// The result for the current group.
-    out: Vec<u128>,
+    out: Vec<u64>,
 }
 
 /// Returns the sorted, unique boards after placing any of `orders` (unique
@@ -317,7 +317,12 @@ struct Scratch {
 /// prefix sets are also shared between piece sets through `memo`. The memo
 /// holds one board set for each prefix up to the length `n - 1`, so it grows
 /// quickly with `n`.
-fn setup_boards<'a>(n: usize, orders: &[u128], memo: &'a mut Memo, s: &'a mut Scratch) -> &'a [u128] {
+fn setup_boards<'a>(
+    n: usize,
+    orders: &[u128],
+    memo: &'a mut Memo,
+    s: &'a mut Scratch,
+) -> &'a [u64] {
     for prefixes in &mut s.by_last {
         prefixes.clear();
     }

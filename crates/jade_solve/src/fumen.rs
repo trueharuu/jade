@@ -19,9 +19,6 @@ pub fn parse_fumen(s: &str) -> Result<Board, String> {
     let page = f.pages[0].field;
     let mut board = Board::empty();
 
-    #[cfg(feature = "six-line")]
-    let rows = 6;
-    #[cfg(not(feature = "six-line"))]
     let rows = 4;
 
     for (y, row) in page.iter().enumerate().take(rows) {
@@ -57,9 +54,6 @@ pub fn join(fumens: &[&str]) -> String {
 pub fn encode_fumen(board: &Board) -> String {
     let mut f = Fumen::default();
     let p = f.add_page();
-    #[cfg(feature = "six-line")]
-    let rows = 6;
-    #[cfg(not(feature = "six-line"))]
     let rows = 4;
 
     for y in 0..rows {
@@ -82,9 +76,6 @@ pub fn encode_placements(b: &Board, m: &[Move]) -> String {
     for (i, &mv) in m.iter().enumerate() {
         let page = f.add_page();
         if i == 0 {
-            #[cfg(feature = "six-line")]
-            let rows = 6usize;
-            #[cfg(not(feature = "six-line"))]
             let rows = 4usize;
             for y in 0..rows {
                 for x in 0..10usize {

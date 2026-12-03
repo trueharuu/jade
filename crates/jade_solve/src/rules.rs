@@ -13,22 +13,10 @@ pub const PC_4: Board = Board::lines(4);
 /// The goal board for a two-line clear.
 pub const PC_2: Board = Board::lines(2);
 
-#[cfg(feature = "six-line")]
-/// The goal board for a six-line perfect clear.
-pub const PC_6: Board = Board::lines(6);
-
-/// The full goal board for this build.
-#[cfg(feature = "six-line")]
-pub const PC_FULL: Board = Board::lines(6);
-/// The full goal board for this build.
-#[cfg(not(feature = "six-line"))]
+/// The full goal board.
 pub const PC_FULL: Board = Board::lines(4);
 
 /// Cell count of the full goal board.
-#[cfg(feature = "six-line")]
-pub const PC_FULL_CELLS: u32 = 60;
-/// Cell count of the full goal board.
-#[cfg(not(feature = "six-line"))]
 pub const PC_FULL_CELLS: u32 = 40;
 
 /// `Node::hold` transmutes `value - 1` to `Piece`. This is valid only for a
@@ -67,14 +55,7 @@ pub const fn pruned(board: Board) -> bool {
 #[inline(always)]
 #[must_use]
 pub const fn outside_playfield(board: Board) -> bool {
-    #[cfg(feature = "six-line")]
-    {
-        board.0 >> 60 != 0
-    }
-    #[cfg(not(feature = "six-line"))]
-    {
-        board.0 >> 40 != 0
-    }
+    board.0 >> 40 != 0
 }
 
 /// Returns how many pieces a board with `cells` filled cells needs to reach a
@@ -82,12 +63,8 @@ pub const fn outside_playfield(board: Board) -> bool {
 ///
 /// This is the count bound. It assumes `cells` is a multiple of four and that
 /// the board is in reach, so it can return a count for a goal that the board
-/// cannot actually reach.
-///
-/// `two_l` selects the two-line goal while the board has fewer than 20 cells.
-/// At exactly 20 cells the two-line goal is already met and the full goal is
-/// the only one left, so the `cells < 20` test is required. Callers that need
-/// to know whether a goal is in reach must test that separately.
+/// cannot actually reach. Callers that need to know whether a goal is in reach
+/// must test that separately.
 #[inline(always)]
 #[must_use]
 pub const fn pieces_to_goal(cells: u32) -> usize {
@@ -117,8 +94,7 @@ pub fn completes_goal(board: Board, piece: Piece, goal: Board) -> bool {
 
 /// Returns whether `board` is a recognized perfect-clear goal.
 ///
-/// Only the full playfield counts. In the default build this is `PC_4`; in the
-/// six-line build this is `PC_6`. Intermediate clears do not count as goals.
+/// Only the full playfield counts. Intermediate clears do not count as goals.
 #[must_use]
 pub fn is_pc_state(board: Board) -> bool {
     is_terminal_goal(board)

@@ -245,8 +245,8 @@ fn solve_orders(board: Board, goal: Board, k: usize, codes: &[u128]) -> Vec<u128
 /// Returns the sorted, unique boards that result from placing `piece` on any of
 /// `boards`. Boards outside the playfield and boards that can never reach a
 /// goal are dropped.
-pub(crate) fn children(boards: &[u128], piece: Piece) -> Vec<u128> {
-    let mut next: Vec<u128> = Vec::new();
+pub(crate) fn children(boards: &[u64], piece: Piece) -> Vec<u64> {
+    let mut next: Vec<u64> = Vec::new();
     for &b in boards {
         let b = Board(b);
         for m in &moves::<false>(b, piece) {
@@ -276,7 +276,7 @@ const PAR_DEPTH: usize = 3;
 /// The child groups are independent. At shallow depths they run in parallel.
 /// Each group returns its own vector. The vectors join in group order, so the
 /// result stays sorted.
-fn expand(boards: &[u128], codes: &[u128], depth: usize, k: usize, goal: Board) -> Vec<u128> {
+fn expand(boards: &[u64], codes: &[u128], depth: usize, k: usize, goal: Board) -> Vec<u128> {
     let shift = 3 * (k - 1 - depth);
     let digit = |c: u128| ((c >> shift) & 7) as u8;
 

@@ -6,8 +6,7 @@ use jade_solve::saves::Saves;
 use jade_pattern::Pattern;
 
 pub fn weight(p: Pattern) -> usize {
-    let queues: Vec<_> = p.expand().into_iter().collect();
-    percent(Board::empty(), &queues, Saves::empty(), true, true).0 as usize
+    percent(Board::empty(), p.into_iter(), Saves::empty(), true, true).0 as usize
 }
 
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -65,8 +64,8 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ge!(7);
     // // 2nd
     // ge!(4);
-    // // 3rd
-    // ge!(1);
+    // 3rd
+    ge!(1);
     // // 4th
     // ge!(5);
     // // 5th
@@ -76,7 +75,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // // 7th
     // ge!(3);
 
-    println!("{}", weight(Pattern::parse("OOIJL").unwrap()));
+    // println!("{}", weight(Pattern::parse("O*p4").unwrap()));
 
     Ok(())
 }

@@ -45,15 +45,20 @@ where
     let cells = board.0.count_ones();
     let mut targets: Vec<Target> = Vec::with_capacity(2);
     if cells.is_multiple_of(4) && cells <= PC_FULL_CELLS {
+        let k = if two_l && cells <= 20 {
+            (20 - cells) / 4
+        } else {
+            (PC_FULL_CELLS - cells) / 4
+        };
         targets.push(Target {
             goal: PC_FULL,
-            k: ((PC_FULL_CELLS - cells) / 4) as usize,
+            k: k as usize,
             winners: Vec::new(),
         });
         if two_l && cells < PC_FULL_CELLS {
             targets.push(Target {
                 goal: PC_2,
-                k: ((PC_FULL_CELLS - cells) / 4) as usize,
+                k: k as usize,
                 winners: Vec::new(),
             });
         }

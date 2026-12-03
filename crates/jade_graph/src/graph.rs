@@ -41,9 +41,9 @@ impl Edge {
 }
 
 pub struct Graph {
-    nodes: Box<[Node]>,
-    edges: Box<[Edge]>,
-    offset: Box<[u32]>,
+    pub nodes: Box<[Node]>,
+    pub edges: Box<[Edge]>,
+    pub offset: Box<[u32]>,
 }
 
 impl Graph {

@@ -31,11 +31,19 @@ enum Command {
         #[arg(short, long, default_value = "graph.bin")]
         out: PathBuf,
     },
+    Stats,
 }
 
 fn main() -> std::io::Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
+        Command::Stats => {
+            // want:
+            // nodes in graph
+            // edges in graph
+            // average edges per node
+            // N_k, number of nodes of depth N
+        }
         Command::Forward { from, to } => {
             compute::forward(cli.dir, from, to.unwrap_or(MAX_PIECES))?;
         }

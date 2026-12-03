@@ -1,9 +1,9 @@
-use jade_core::piece::Piece;
 use jade_core::board::Board;
-use jade_solve::percent::percent;
-use jade_solve::solve::reachable;
-use jade_solve::saves::Saves;
+use jade_core::piece::Piece;
 use jade_pattern::Pattern;
+use jade_solve::percent::percent;
+use jade_solve::saves::Saves;
+use std::io::Write as _;
 
 pub fn weight(p: Pattern) -> usize {
     percent(Board::empty(), p.into_iter(), Saves::empty(), true, true).0 as usize
@@ -24,56 +24,40 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     macro_rules! ge {
         (1) => {
-            let xx: Vec<_> = Piece::ALL
-                .iter()
-                .map(|x| {
-                    Pattern::parse(&format!("{x}*p{}", 7 - 1)).unwrap()
-                })
-                .map(weight)
-                .collect();
-            let m = xx.iter().max().unwrap();
-            println!(
-                "null\t{}",
-                xx.iter()
-                    .map(|x| (m - x).to_string())
-                    .collect::<Vec<_>>()
-                    .join("\t")
-            );
+            print!("null");
+            std::io::stdout().flush()?;
+            for x in Piece::ALL {
+                let pattern = Pattern::parse(&format!("{x}*p{}", 7 - 1)).unwrap();
+                print!("\t{}", weight(pattern));
+            }
+            println!();
         };
         ($l:literal) => {
             for c in Pattern::parse(&format!("*c{}", $l - 1))? {
-                let xx: Vec<_> = Piece::ALL
-                    .iter()
-                    .map(|x| {
-                        Pattern::parse(&format!("{x}[{c}]!*p{}", 7 - $l)).unwrap()
-                    })
-                    .map(weight)
-                    .collect::<Vec<_>>();
-                let m = xx.iter().max().unwrap();
-                println!(
-                    "{c}\t{}",
-                    xx.iter()
-                        .map(|x| (m - x).to_string())
-                        .collect::<Vec<_>>()
-                        .join("\t")
-                );
+                print!("{c}");
+                std::io::stdout().flush()?;
+                for x in Piece::ALL {
+                    let pattern = Pattern::parse(&format!("{x}[{c}]!*p{}", 7 - $l)).unwrap();
+                    print!("\t{}", weight(pattern));
+                }
+                println!();
             }
         };
     }
-    // // 1st
-    // ge!(7);
-    // // 2nd
-    // ge!(4);
+    // 1st
+    ge!(7);
+    // 2nd
+    ge!(4);
     // 3rd
     ge!(1);
-    // // 4th
-    // ge!(5);
-    // // 5th
-    // ge!(2);
-    // // 6th
-    // ge!(6);
-    // // 7th
-    // ge!(3);
+    // 4th
+    ge!(5);
+    // 5th
+    ge!(2);
+    // 6th
+    ge!(6);
+    // 7th
+    ge!(3);
 
     // println!("{}", weight(Pattern::parse("O*p4").unwrap()));
 

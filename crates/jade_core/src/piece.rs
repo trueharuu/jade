@@ -1,0 +1,70 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Piece {
+    T,
+    I,
+    J,
+    L,
+    O,
+    S,
+    Z,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Rotation {
+    North,
+    East,
+    South,
+    West,
+}
+
+pub const BASE_CELLS: [[(i8, i8); 4]; 7] = [
+    [(0, 0), (-1, 0), (1, 0), (0, 1)],  // T
+    [(0, 0), (-1, 0), (1, 0), (2, 0)],  // I
+    [(0, 0), (-1, 0), (1, 0), (-1, 1)], // J
+    [(0, 0), (-1, 0), (1, 0), (1, 1)],  // L
+    [(0, 0), (1, 0), (0, 1), (1, 1)],   // O
+    [(0, 0), (-1, 0), (0, 1), (1, 1)],  // S
+    [(0, 0), (1, 0), (0, 1), (-1, 1)],  // Z
+];
+
+// Clockwise, with y up.
+const fn cw((x, y): (i8, i8)) -> (i8, i8) {
+    (y, -x)
+}
+
+pub const MASK: [[u64; 4]; 7] = {
+    let mut table = [[0; 4]; 7];
+    let mut piece = 0;
+    while piece < 7 {
+        let mut cells = BASE_CELLS[piece];
+        let mut rot = 0;
+        while rot < 4 {
+            let mut min_col = i8::MAX;
+            let mut min_row = i8::MAX;
+            let mut cell = 0;
+            while cell < 4 {
+                if cells[cell].0 < min_col {
+                    min_col = cells[cell].0;
+                }
+                if cells[cell].1 < min_row {
+                    min_row = cells[cell].1;
+                }
+                cell += 1;
+            }
+            let mut mask: u64 = 0;
+            let mut cell = 0;
+            while cell < 4 {
+                let (col, row) = cells[cell];
+                mask |= 1 << ((row - min_row) * 10 + (col - min_col));
+                cells[cell] = cw(cells[cell]);
+                cell += 1;
+            }
+            table[piece][rot] = mask;
+            rot += 1;
+        }
+        piece += 1;
+    }
+    table
+};

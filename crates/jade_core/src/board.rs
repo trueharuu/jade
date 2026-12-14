@@ -10,39 +10,45 @@ pub struct Board<const H: usize>(u64);
 impl<const H: usize> Board<H> {
     const VALID: () = assert!(H == 4 || H == 6);
 
+    #[must_use]
     pub const fn empty() -> Self {
         let () = Self::VALID;
         Self(0)
     }
 
+    #[must_use]
     pub const fn full() -> Self {
         let () = Self::VALID;
         Self((1 << (10 * H)) - 1)
     }
 
+    #[must_use]
     pub const fn lines(n: usize) -> Self {
         let () = Self::VALID;
-        assert!(n <= H);
+        debug_assert!(n <= H);
         Self((1 << (10 * n)) - 1)
     }
 
     /// Panics if a bit lies above the board height.
+    #[must_use]
     pub const fn from_bits(bits: u64) -> Self {
         let () = Self::VALID;
-        assert!(bits >> (10 * H) == 0);
+        debug_assert!(bits >> (10 * H) == 0);
         Self(bits)
     }
 
     /// Whether the board is a perfect clear.
     /// Note: two-line perfect clears are possible and should be accounted for.
+    #[must_use]
     pub const fn is_pc(self) -> bool {
-        self.0 == 0xfffff || self.0 == 0xffffffffff || self.0 == 0xfffffffffffffff
+        self.0 == 0x000f_ffff || self.0 == 0x00ff_ffff_ffff || self.0 == 0x0fff_ffff_ffff_ffff
     }
 
     /// Moves all completely-filled lines to the bottom of the board,
     /// propagating all other residue upwards.
     ///
     /// On already `clearshift`ed boards, this should be a no-op.
+    #[must_use]
     pub const fn clearshift(self) -> Self {
         let mut rest = 0;
         let mut kept = 0;

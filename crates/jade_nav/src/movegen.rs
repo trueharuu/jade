@@ -32,12 +32,38 @@ fn cells(piece: usize, rot: usize) -> impl Iterator<Item = usize> {
     })
 }
 
+/// Rightmost column and highest row of each mask, computed at compile time.
+const EXTENT: [[(usize, usize); 4]; 7] = {
+    let mut out = [[(0, 0); 4]; 7];
+    let (mut p, mut r) = (0, 0);
+    while p < 7 {
+        while r < 4 {
+            let (mut mask, mut widest, mut top) = (MASK[p][r], 0, 0);
+            while mask != 0 {
+                let b = mask.trailing_zeros() as usize;
+                if b % 10 > widest {
+                    widest = b % 10;
+                }
+                if b / 10 > top {
+                    top = b / 10;
+                }
+                mask &= mask - 1;
+            }
+            out[p][r] = (widest, top);
+            r += 1;
+        }
+        r = 0;
+        p += 1;
+    }
+    out
+};
+
 fn widest(piece: usize, rot: usize) -> usize {
-    cells(piece, rot).map(|b| b % 10).max().unwrap_or(0)
+    EXTENT[piece][rot].0
 }
 
 fn top(piece: usize, rot: usize) -> usize {
-    cells(piece, rot).map(|b| b / 10).max().unwrap_or(0)
+    EXTENT[piece][rot].1
 }
 
 /// Bit offset from an origin to its pivot.

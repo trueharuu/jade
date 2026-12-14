@@ -23,17 +23,26 @@ fn open<const H: usize>(board: Board<H>) -> u64 {
     out
 }
 
-/// Bit offsets of the cells of a piece, relative to its origin.
-fn cells(piece: usize, rot: usize) -> impl Iterator<Item = usize> {
-    let mut mask = MASK[piece][rot];
-    std::iter::from_fn(move || {
-        (mask != 0).then(|| {
-            let b = mask.trailing_zeros() as usize;
-            mask &= mask - 1;
-            b
-        })
-    })
-}
+/// Bit offsets of the four cells of each piece and rotation, relative to its origin.
+const CELLS: [[[usize; 4]; 4]; 7] = {
+    let mut out = [[[0; 4]; 4]; 7];
+    let mut piece = 0;
+    while piece < 7 {
+        let mut rot = 0;
+        while rot < 4 {
+            let mut mask = MASK[piece][rot];
+            let mut i = 0;
+            while mask != 0 {
+                out[piece][rot][i] = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                i += 1;
+            }
+            rot += 1;
+        }
+        piece += 1;
+    }
+    out
+};
 
 /// Rightmost column and highest row of each mask, computed at compile time.
 const EXTENT: [[(usize, usize); 4]; 7] = {
@@ -82,11 +91,13 @@ fn to_pivot(origins: u64, piece: usize, rot: usize) -> u64 {
 /// Origins where the piece fits. Cells at row `H` and above are sky, so they are free.
 fn fit<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
     let free = !board.bits();
-    cells(piece, rot).fold(band::<H>(0, 9 - widest(piece, rot)), |o, b| {
-        // A cell at row `b / 10` is sky for origin rows at or above `H - b / 10`.
-        let sky = !((1 << (10 * (H - b / 10))) - 1);
-        o & ((free >> b) | sky)
-    })
+    CELLS[piece][rot]
+        .iter()
+        .fold(band::<H>(0, 9 - widest(piece, rot)), |o, &b| {
+            // A cell at row `b / 10` is sky for origin rows at or above `H - b / 10`.
+            let sky = !((1 << (10 * (H - b / 10))) - 1);
+            o & ((free >> b) | sky)
+        })
 }
 
 /// Origins where every cell of the piece lies below row `H`.
@@ -115,9 +126,10 @@ fn sky_origins<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64
     let open = open(board);
     let fit = fit(board, piece, rot);
     (0..H).fold(0, |acc, row| {
-        let rose = cells(piece, rot)
-            .filter(|&b| tops >> b & 1 == 1 && row + b / 10 < H)
-            .fold(fit & (COLUMNS << (10 * row)), |o, b| o & (open >> b));
+        let rose = CELLS[piece][rot]
+            .iter()
+            .filter(|&&b| tops >> b & 1 == 1 && row + b / 10 < H)
+            .fold(fit & (COLUMNS << (10 * row)), |o, &b| o & (open >> b));
         acc | rose
     })
 }

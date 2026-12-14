@@ -251,6 +251,9 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
                 for to in 0..4 {
                     let mut pending = frontier[from];
                     for &(dx, dy) in kicks[from][to] {
+                        if pending == 0 {
+                            break;
+                        }
                         let (dc, dr) = kick_shift(piece, from, to, dx, dy);
                         let landed = step::<H>(pending, dc, dr) & fit[to];
                         next[to] |= landed;

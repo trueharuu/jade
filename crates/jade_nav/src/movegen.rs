@@ -77,7 +77,8 @@ fn block<const H: usize>(row_lo: usize, lo: usize, hi: usize) -> u64 {
 
 /// Bits in columns `lo..=hi` of every row.
 fn band<const H: usize>(lo: usize, hi: usize) -> u64 {
-    block::<H>(0, lo, hi)
+    let rows = ((1 << (10 * H)) - 1) / 0x3ff;
+    (((1 << (hi - lo + 1)) - 1) << lo) * rows
 }
 
 /// Origins that a rise from the sky reaches, with an empty sky above the board.

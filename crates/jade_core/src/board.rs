@@ -22,6 +22,7 @@ impl<const H: usize> Board<H> {
         Self((1 << (10 * H)) - 1)
     }
 
+    #[must_use]
     pub const fn get(&self, col: usize, row: usize) -> bool {
         let () = Self::VALID;
         debug_assert!(col < 10 && row < H);

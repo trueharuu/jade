@@ -1,3 +1,17 @@
+[package]
+name = "jade_bench"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+iai-callgrind = "0.16.2"
+jade_core = { path = "crates/jade_core" }
+
+[[bench]]
+name = "clearshift"
+harness = false
+
 [workspace]
 resolver = "2"
 members = ["crates/*"]

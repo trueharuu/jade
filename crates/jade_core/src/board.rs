@@ -26,6 +26,13 @@ impl<const H: usize> Board<H> {
         Self((1 << (10 * n)) - 1)
     }
 
+    /// Panics if a bit lies above the board height.
+    pub const fn from_bits(bits: u64) -> Self {
+        let () = Self::VALID;
+        assert!(bits >> (10 * H) == 0);
+        Self(bits)
+    }
+
     /// Whether the board is a perfect clear.
     /// Note: two-line perfect clears are possible and should be accounted for.
     pub const fn is_pc(self) -> bool {

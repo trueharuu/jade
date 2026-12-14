@@ -81,13 +81,11 @@ fn to_pivot(origins: u64, piece: usize, rot: usize) -> u64 {
 
 /// Origins where the piece fits. Cells at row `H` and above are sky, so they are free.
 fn fit<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
-    let free = !board.bits() & Board::<H>::full().bits();
-    let origin_cols: u64 = (1 << (10 - widest(piece, rot))) - 1;
-    (0..H).fold(0, |acc, row| {
-        let fits_row = cells(piece, rot)
-            .filter(|&b| row + b / 10 < H)
-            .fold(origin_cols << (10 * row), |o, b| o & (free >> b));
-        acc | fits_row
+    let free = !board.bits();
+    cells(piece, rot).fold(band::<H>(0, 9 - widest(piece, rot)), |o, b| {
+        // A cell at row `b / 10` is sky for origin rows at or above `H - b / 10`.
+        let sky = !((1 << (10 * (H - b / 10))) - 1);
+        o & ((free >> b) | sky)
     })
 }
 

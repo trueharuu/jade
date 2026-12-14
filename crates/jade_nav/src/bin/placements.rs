@@ -1,30 +1,35 @@
-//! Prints every placement that the oracle finds for one piece on a fixed board.
+//! Prints the oracle and fast placements for one piece on a fixed board, and marks where they differ.
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
-use jade_nav::{oracle, render};
+use jade_nav::{movegen, oracle, render};
 
-const PIECE: Piece = Piece::T;
+const PIECE: Piece = Piece::L;
 
 fn main() {
-    let mut board = Board::<4>::from_bits(0);
-    board.set(0, 0, true);
-    board.set(1, 0, true);
-    board.set(0, 1, true);
-    board.set(0, 2, true);
+    let board = Board::<4>::from_bits(0x00b9_026e_6076);
     print!("{}", render::board(board));
 
-    let mut count = 0;
-    for (rot, placements) in oracle::placements(board, PIECE).iter().enumerate() {
-        for anchor in 0..40 {
-            if placements.bits() >> anchor & 1 == 0 {
-                continue;
-            }
-
-            count += 1;
-            println!("{PIECE:?} {rot:?}, pivot {anchor}");
-            print!("{}", render::placement(board, PIECE, rot, anchor));
+    let fast = movegen::placements(board, PIECE);
+    let oracle = oracle::placements(board, PIECE);
+    for (rot, (fast, oracle)) in fast.iter().zip(oracle.iter()).enumerate() {
+        for pivot in 0..40 {
+            let bit = 1 << pivot;
+            let tag = match (fast.bits() & bit != 0, oracle.bits() & bit != 0) {
+                (true, false) => "fast only",
+                (false, true) => "oracle only",
+                _ => continue,
+            };
+            println!("{tag}: {PIECE:?} rot {rot}, pivot {pivot}");
+            print!("{}", render::placement(board, PIECE, rot, pivot));
         }
     }
-    println!("{count} placements");
+    println!(
+        "fast: {}",
+        fast.iter().map(|b| b.bits().count_ones()).sum::<u32>()
+    );
+    println!(
+        "oracle: {}",
+        oracle.iter().map(|b| b.bits().count_ones()).sum::<u32>()
+    );
 }

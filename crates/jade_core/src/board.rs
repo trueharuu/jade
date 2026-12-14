@@ -64,3 +64,51 @@ impl<const H: usize> Board<H> {
         Self(Self::lines(H - kept).0 | (rest << (10 * (H - kept))))
     }
 }
+
+// Bits of rows `k..6`, for a piece that must stay below row `H - row`.
+const ROW_TAIL: [u64; 7] = {
+    let mut tail = [0; 7];
+    let mut k = 0;
+    while k < 7 {
+        let mut bit = 10 * k;
+        while bit < 60 {
+            tail[k] |= 1 << bit;
+            bit += 1;
+        }
+        k += 1;
+    }
+    tail
+};
+
+// Bits of columns `k..10`, for a piece that must stay left of column `10 - col`.
+const COLUMN_TAIL: [u64; 11] = {
+    let mut tail = [0; 11];
+    let mut k = 0;
+    while k < 11 {
+        let mut bit = 0;
+        while bit < 60 {
+            if bit % 10 >= k {
+                tail[k] |= 1 << bit;
+            }
+            bit += 1;
+        }
+        k += 1;
+    }
+    tail
+};
+
+/// Whether `mask`, anchored at `(col, row)`, lies inside the board.
+/// The anchor is the lowest-left cell of the mask, and may be off the board.
+#[must_use]
+pub const fn fits<const H: usize>(mask: Board<H>, col: i8, row: i8) -> bool {
+    let () = Board::<H>::VALID;
+    if col < 0 || col > 9 || row < 0 || row.unsigned_abs() as usize >= H {
+        return false;
+    }
+    let col = col.unsigned_abs() as usize;
+    let row = row.unsigned_abs() as usize;
+    if mask.0 & COLUMN_TAIL[10 - col] != 0 || mask.0 & ROW_TAIL[H - row] != 0 {
+        return false;
+    }
+    true
+}

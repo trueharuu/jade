@@ -151,14 +151,13 @@ fn sky_origins<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64
     let mask = MASK[piece][rot];
     let tops = mask & !(mask >> 10);
     let open = open(board);
-    let fit = fit(board, piece, rot);
-    (0..H).fold(0, |acc, row| {
-        let rose = CELLS[piece][rot]
-            .iter()
-            .filter(|&&b| tops >> b & 1 == 1 && row + b / 10 < H)
-            .fold(fit & (COLUMNS << (10 * row)), |o, &b| o & (open >> b));
-        acc | rose
-    })
+    let sky = sky_rows::<H>();
+    CELLS[piece][rot]
+        .iter()
+        .filter(|&&b| tops >> b & 1 == 1)
+        .fold(fit(board, piece, rot), |o, &b| {
+            o & ((open >> b) | sky[b / 10])
+        })
 }
 
 /// Origin shift of a kick: the pivot moves by `(dx, dy)`, and the pivot offset changes.

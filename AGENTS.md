@@ -4,7 +4,7 @@ These rules apply to all code, comments, docs and prose in this repository.
 
 ## Commits
 
-- Never create a commit. Never add yourself as a co-author. The maintainer makes all commits.
+- Never PUBLISH a commit. Never add yourself as a co-author. There shall be no outbound pushes to origin.
 - When asked, propose a commit message in Conventional Commits form: `type(scope): summary`.
 - Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `chore`.
 - Scopes are crate names without the `jade_` prefix, for example `perf(movegen): ...`.

@@ -106,8 +106,23 @@ fn inside<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
     fit(board, piece, rot) & ((1 << (10 * rows)) - 1)
 }
 
-/// Bits in columns `lo..=hi` of every row from `row_lo` up to `H`.
-fn block<const H: usize>(row_lo: usize, lo: usize, hi: usize) -> u64 {
+/// Origins in the board whose kick `(dc, dr)` lands above the board, for target rotation `to`.
+/// These origins can only land in the sky, which is always free.
+fn sky_landing<const H: usize>(piece: usize, to: usize, dc: i8, dr: i8) -> u64 {
+    let drop = i32::from(dr);
+    if drop <= 0 {
+        return 0;
+    }
+    let shift = i32::from(dc);
+    let lo = (-shift).max(0);
+    let hi = (9 - i32::try_from(widest(piece, to)).expect("column fits in i32") - shift).min(9);
+    if lo > hi {
+        return 0;
+    }
+    let row_lo = usize::try_from(i32::try_from(H).expect("height fits in i32") - drop)
+        .expect("row is non-negative");
+    let lo = usize::try_from(lo).expect("column is non-negative");
+    let hi = usize::try_from(hi).expect("column is non-negative");
     (row_lo..H).fold(0, |acc, row| {
         acc | ((1 << (hi - lo + 1)) - 1) << (10 * row + lo)
     })
@@ -150,24 +165,34 @@ fn sky_kicks<const H: usize>(
     kicks: &[[&[(i8, i8)]; 4]; 4],
     fit: &[u64; 4],
 ) -> [u64; 4] {
+    // Three sky rows of ten columns each. No kick drops more than three rows.
+    const ROWS: u64 = 0x10_0401;
     let height = i32::try_from(H).expect("height fits in i32");
     let mut seeds = [0u64; 4];
     for (from, targets) in kicks.iter().enumerate() {
-        let widest = i32::try_from(widest(piece, from)).expect("column fits in i32");
+        let from_cols = (1u64 << (10 - widest(piece, from))) - 1;
         for (to, list) in targets.iter().enumerate() {
+            let to_max = 9 - i32::try_from(widest(piece, to)).expect("column fits in i32");
+            let mut pending = from_cols * ROWS;
             for &(dx, dy) in *list {
                 let (dc, dr) = kick_shift(piece, from, to, dx, dy);
-                let (dc, dr) = (i32::from(dc), i32::from(dr));
-                let row_lo = (height + dr).max(0);
-                let col_lo = dc.max(0);
-                let col_hi = (9 - widest + dc).min(9);
-                if row_lo >= height || col_lo > col_hi {
+                let (lo, hi) = (i32::from(-dc).max(0), (to_max - i32::from(dc)).min(9));
+                if lo > hi {
                     continue;
                 }
-                let rows = usize::try_from(row_lo).expect("row is non-negative");
-                let lo = usize::try_from(col_lo).expect("column is non-negative");
-                let hi = usize::try_from(col_hi).expect("column is non-negative");
-                seeds[to] |= block::<H>(rows, lo, hi) & fit[to];
+                let cols = ((1u64 << (hi + 1)) - (1 << lo)) * ROWS;
+                let live = pending & cols;
+                let below = (1u64 << (10 * -i32::from(dr).min(0))) - 1;
+                let shift = 10 * (height + i32::from(dr)) + i32::from(dc);
+                let board = live & below;
+                let landed = if board == 0 {
+                    0
+                } else {
+                    (board << shift) & fit[to]
+                };
+                seeds[to] |= landed;
+                let back = if landed == 0 { 0 } else { landed >> shift };
+                pending &= !((live & !below) | back);
             }
         }
     }
@@ -204,9 +229,14 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         }
     }
 
+    let want: [u64; 4] = std::array::from_fn(|rot| {
+        let src = rot.min(rots - 1);
+        inside::<H>(board, piece, src) & !(fit[src] << 10)
+    });
+
     // Only origins reached in the last pass can reach new origins.
     let mut frontier = reach;
-    while frontier != [0; 4] {
+    while frontier != [0; 4] && (0..4).any(|rot| reach[rot] & want[rot] != want[rot]) {
         let mut next = [0; 4];
         for rot in 0..rots {
             let r = frontier[rot];
@@ -219,9 +249,13 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
                     continue;
                 }
                 for to in 0..4 {
+                    let mut pending = frontier[from];
                     for &(dx, dy) in kicks[from][to] {
                         let (dc, dr) = kick_shift(piece, from, to, dx, dy);
-                        next[to] |= step::<H>(frontier[from], dc, dr) & fit[to];
+                        let landed = step::<H>(pending, dc, dr) & fit[to];
+                        next[to] |= landed;
+                        pending &= !step::<H>(landed, -dc, -dr);
+                        pending &= !sky_landing::<H>(piece, to, dc, dr);
                     }
                 }
             }
@@ -235,7 +269,7 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
 
     std::array::from_fn(|rot| {
         let src = rot.min(rots - 1);
-        let placed = reach[src] & inside::<H>(board, piece, src) & !(fit[src] << 10);
+        let placed = reach[src] & want[src];
         to_pivot(placed, piece, rot)
     })
     .map(Board::from_bits)

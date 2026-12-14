@@ -81,7 +81,11 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         ];
         if let Some(kicks) = kick_table(piece) {
             for to in (0..4).filter(|&to| to != rot) {
-                for &(dx, dy) in kicks[rot][to] {
+                let first = kicks[rot][to].iter().find(|&&(dx, dy)| {
+                    let (ncol, nrow) = (col + i32::from(dx), row + i32::from(dy));
+                    fits_pivot(board, piece_index, to, ncol, nrow)
+                });
+                if let Some(&(dx, dy)) = first {
                     next.push((to, col + i32::from(dx), row + i32::from(dy)));
                 }
             }

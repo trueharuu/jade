@@ -204,29 +204,33 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         }
     }
 
-    loop {
-        let before = reach;
+    // Only origins reached in the last pass can reach new origins.
+    let mut frontier = reach;
+    while frontier != [0; 4] {
+        let mut next = [0; 4];
         for rot in 0..rots {
-            let r = reach[rot];
+            let r = frontier[rot];
             let moved = step::<H>(r, -1, 0) | step::<H>(r, 1, 0) | step::<H>(r, 0, -1);
-            reach[rot] |= moved & fit[rot];
+            next[rot] = moved & fit[rot];
         }
         if let Some(kicks) = kicks {
             for from in 0..4 {
-                if reach[from] == 0 {
+                if frontier[from] == 0 {
                     continue;
                 }
                 for to in 0..4 {
                     for &(dx, dy) in kicks[from][to] {
                         let (dc, dr) = kick_shift(piece, from, to, dx, dy);
-                        reach[to] |= step::<H>(reach[from], dc, dr) & fit[to];
+                        next[to] |= step::<H>(frontier[from], dc, dr) & fit[to];
                     }
                 }
             }
         }
-        if reach == before {
-            break;
+        for rot in 0..4 {
+            next[rot] &= !reach[rot];
+            reach[rot] |= next[rot];
         }
+        frontier = next;
     }
 
     std::array::from_fn(|rot| {

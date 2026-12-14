@@ -22,8 +22,14 @@ fn open<const H: usize>(board: Board<H>) -> u64 {
 
 /// Bit offsets of the cells of a piece, relative to its origin.
 fn cells(piece: usize, rot: usize) -> impl Iterator<Item = usize> {
-    let mask = MASK[piece][rot];
-    (0..60usize).filter(move |&b| mask >> b & 1 == 1)
+    let mut mask = MASK[piece][rot];
+    std::iter::from_fn(move || {
+        (mask != 0).then(|| {
+            let b = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            b
+        })
+    })
 }
 
 fn widest(piece: usize, rot: usize) -> usize {

@@ -68,3 +68,32 @@ pub const MASK: [[u64; 4]; 7] = {
     }
     table
 };
+
+// Offset of the pivot inside each MASK, after the mask is shifted to bit 0.
+pub const PIVOT: [[(i8, i8); 4]; 7] = {
+    let mut table = [[(0, 0); 4]; 7];
+    let mut piece = 0;
+    while piece < 7 {
+        let mut cells = BASE_CELLS[piece];
+        let mut rot = 0;
+        while rot < 4 {
+            let mut min_col = i8::MAX;
+            let mut min_row = i8::MAX;
+            let mut cell = 0;
+            while cell < 4 {
+                if cells[cell].0 < min_col {
+                    min_col = cells[cell].0;
+                }
+                if cells[cell].1 < min_row {
+                    min_row = cells[cell].1;
+                }
+                cells[cell] = cw(cells[cell]);
+                cell += 1;
+            }
+            table[piece][rot] = (-min_col, -min_row);
+            rot += 1;
+        }
+        piece += 1;
+    }
+    table
+};

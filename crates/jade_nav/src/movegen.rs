@@ -1,6 +1,7 @@
 //! Bit-parallel movegen. The oracle is the reference.
 //!
-//! Positions are pivot bits, as in `oracle`.
+//! States are origin bits: the bit of the piece's lowest-left cell. Origins at row `H` or
+//! above are sky and are not stored. See `docs/movegen-origin.md`.
 
 use jade_core::board::Board;
 use jade_core::piece::{KICKS_I, KICKS_TJLSZ, MASK, PIVOT, Piece};
@@ -19,22 +20,46 @@ fn open<const H: usize>(board: Board<H>) -> u64 {
     out
 }
 
-/// Pivot bits for origin bits. An origin is the bit of the piece's lowest-left cell.
-fn to_pivot(origins: u64, piece: usize, rot: usize) -> u64 {
-    let (px, py) = PIVOT[piece][rot];
-    origins << (usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs()))
+/// Bit offsets of the cells of a piece, relative to its origin.
+fn cells(piece: usize, rot: usize) -> impl Iterator<Item = usize> {
+    let mask = MASK[piece][rot];
+    (0..60usize).filter(move |&b| mask >> b & 1 == 1)
 }
 
-/// Origins where the piece fits. Origins stay in columns where no cell wraps.
-fn fitting_origins<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
-    let mask = MASK[piece][rot];
-    let cells = || (0..60u32).filter(move |&b| mask >> b & 1 == 1);
+fn widest(piece: usize, rot: usize) -> usize {
+    cells(piece, rot).map(|b| b % 10).max().unwrap_or(0)
+}
 
-    let widest = cells().map(|b| b % 10).max().unwrap_or(0);
-    let origin_cols = band::<H>(0, 9 - widest as usize);
+fn top(piece: usize, rot: usize) -> usize {
+    cells(piece, rot).map(|b| b / 10).max().unwrap_or(0)
+}
 
+/// Bit offset from an origin to its pivot.
+fn pivot_shift(piece: usize, rot: usize) -> usize {
+    let (px, py) = PIVOT[piece][rot];
+    usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs())
+}
+
+fn to_pivot(origins: u64, piece: usize, rot: usize) -> u64 {
+    origins << pivot_shift(piece, rot)
+}
+
+/// Origins where the piece fits. Cells at row `H` and above are sky, so they are free.
+fn fit<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
     let free = !board.bits() & Board::<H>::full().bits();
-    cells().fold(origin_cols, |acc, b| acc & (free >> b))
+    let origin_cols: u64 = (1 << (10 - widest(piece, rot))) - 1;
+    (0..H).fold(0, |acc, row| {
+        let fits_row = cells(piece, rot)
+            .filter(|&b| row + b / 10 < H)
+            .fold(origin_cols << (10 * row), |o, b| o & (free >> b));
+        acc | fits_row
+    })
+}
+
+/// Origins where every cell of the piece lies below row `H`.
+fn inside<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
+    let rows = H.saturating_sub(top(piece, rot));
+    fit(board, piece, rot) & ((1 << (10 * rows)) - 1)
 }
 
 /// Bits in columns `lo..=hi` of every row from `row_lo` up to `H`.
@@ -49,71 +74,72 @@ fn band<const H: usize>(lo: usize, hi: usize) -> u64 {
     block::<H>(0, lo, hi)
 }
 
-/// Pivots that a kick reaches from a pose fully above the board.
+/// Origins that a rise from the sky reaches, with an empty sky above the board.
+fn sky_origins<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
+    let mask = MASK[piece][rot];
+    let tops = mask & !(mask >> 10);
+    let open = open(board);
+    let fit = fit(board, piece, rot);
+    (0..H).fold(0, |acc, row| {
+        let rose = cells(piece, rot)
+            .filter(|&b| tops >> b & 1 == 1 && row + b / 10 < H)
+            .fold(fit & (COLUMNS << (10 * row)), |o, b| o & (open >> b));
+        acc | rose
+    })
+}
+
+/// Origin shift of a kick: the pivot moves by `(dx, dy)`, and the pivot offset changes.
+fn kick_shift(piece: usize, from: usize, to: usize, dx: i8, dy: i8) -> (i8, i8) {
+    let (pxf, pyf) = PIVOT[piece][from];
+    let (pxt, pyt) = PIVOT[piece][to];
+    (dx + pxf - pxt, dy + pyf - pyt)
+}
+
+/// Origins that a kick reaches from a piece fully above the board.
 ///
-/// The sky is empty, so every such pose is valid. A kick target at row `r` came from
-/// origin row `r - dy - py`, which must be at least `H`.
+/// The sky is empty, so every such piece is valid. A target origin at row `r` comes from
+/// an origin at row `r - dr`, which must be at least `H`.
 fn sky_kicks<const H: usize>(
     piece: usize,
     kicks: &[[&[(i8, i8)]; 4]; 4],
-    legal: &[u64; 4],
+    fit: &[u64; 4],
 ) -> [u64; 4] {
+    let height = i32::try_from(H).expect("height fits in i32");
     let mut seeds = [0u64; 4];
-    for from in 0..4 {
-        let (px, py) = PIVOT[piece][from];
-        let widest = i32::try_from(
-            (0..60u32)
-                .filter(|&b| MASK[piece][from] >> b & 1 == 1)
-                .map(|b| b % 10)
-                .max()
-                .unwrap_or(0),
-        )
-        .expect("column fits in i32");
-        for to in 0..4 {
-            for &(dx, dy) in kicks[from][to] {
-                let height = i32::try_from(H).expect("height fits in i32");
-                let row_lo = (height + i32::from(py) + i32::from(dy)).max(0);
-                let col_lo = (i32::from(px) + i32::from(dx)).max(0);
-                let col_hi = (9 - widest + i32::from(px) + i32::from(dx)).min(9);
+    for (from, targets) in kicks.iter().enumerate() {
+        let widest = i32::try_from(widest(piece, from)).expect("column fits in i32");
+        for (to, list) in targets.iter().enumerate() {
+            for &(dx, dy) in *list {
+                let (dc, dr) = kick_shift(piece, from, to, dx, dy);
+                let (dc, dr) = (i32::from(dc), i32::from(dr));
+                let row_lo = (height + dr).max(0);
+                let col_lo = dc.max(0);
+                let col_hi = (9 - widest + dc).min(9);
                 if row_lo >= height || col_lo > col_hi {
                     continue;
                 }
                 let rows = usize::try_from(row_lo).expect("row is non-negative");
                 let lo = usize::try_from(col_lo).expect("column is non-negative");
                 let hi = usize::try_from(col_hi).expect("column is non-negative");
-                seeds[to] |= block::<H>(rows, lo, hi) & legal[to];
+                seeds[to] |= block::<H>(rows, lo, hi) & fit[to];
             }
         }
     }
     seeds
 }
 
-/// Shifts pivots by `(dx, dy)`. Pivots whose column would leave the board are dropped.
-fn step<const H: usize>(pivots: u64, dx: i8, dy: i8) -> u64 {
+/// Shifts origins by `(dx, dy)`. Origins whose column would leave the board are dropped.
+fn step<const H: usize>(origins: u64, dx: i8, dy: i8) -> u64 {
     let dx = i32::from(dx);
     let lo = (-dx).max(0).unsigned_abs() as usize;
     let hi = 9 - dx.max(0).unsigned_abs() as usize;
-    let kept = pivots & band::<H>(lo, hi);
+    let kept = origins & band::<H>(lo, hi);
     let delta = i32::from(dy) * 10 + dx;
     if delta >= 0 {
         kept << delta.unsigned_abs()
     } else {
         kept >> delta.unsigned_abs()
     }
-}
-
-/// Pivots where `piece` in orientation `rot` enters from the sky, with an empty sky above the board.
-#[must_use]
-pub fn sky_entries<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
-    let mask = MASK[piece][rot];
-    let tops = mask & !(mask >> 10);
-    let open = open(board);
-    let origins = (0..60u32)
-        .filter(|&b| tops >> b & 1 == 1)
-        .fold(fitting_origins(board, piece, rot), |acc, b| {
-            acc & (open >> b)
-        });
-    to_pivot(origins, piece, rot)
 }
 
 /// Returns the pivot of every placement, one board per rotation.
@@ -125,11 +151,10 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         _ => Some(&KICKS_TJLSZ),
     };
     let piece = piece as usize;
-    let legal: [u64; 4] =
-        std::array::from_fn(|rot| to_pivot(fitting_origins(board, piece, rot), piece, rot));
-    let mut reach: [u64; 4] = std::array::from_fn(|rot| sky_entries(board, piece, rot));
+    let fit: [u64; 4] = std::array::from_fn(|rot| fit(board, piece, rot));
+    let mut reach: [u64; 4] = std::array::from_fn(|rot| sky_origins(board, piece, rot));
     if let Some(kicks) = kicks {
-        for (r, seed) in reach.iter_mut().zip(sky_kicks::<H>(piece, kicks, &legal)) {
+        for (r, seed) in reach.iter_mut().zip(sky_kicks::<H>(piece, kicks, &fit)) {
             *r |= seed;
         }
     }
@@ -139,13 +164,14 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         for rot in 0..4 {
             let r = reach[rot];
             let moved = step::<H>(r, -1, 0) | step::<H>(r, 1, 0) | step::<H>(r, 0, -1);
-            reach[rot] |= moved & legal[rot];
+            reach[rot] |= moved & fit[rot];
         }
         if let Some(kicks) = kicks {
             for from in 0..4 {
                 for to in 0..4 {
                     for &(dx, dy) in kicks[from][to] {
-                        reach[to] |= step::<H>(reach[from], dx, dy) & legal[to];
+                        let (dc, dr) = kick_shift(piece, from, to, dx, dy);
+                        reach[to] |= step::<H>(reach[from], dc, dr) & fit[to];
                     }
                 }
             }
@@ -155,7 +181,11 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         }
     }
 
-    std::array::from_fn(|rot| reach[rot] & !(legal[rot] << 10)).map(Board::from_bits)
+    std::array::from_fn(|rot| {
+        let placed = reach[rot] & inside::<H>(board, piece, rot) & !(fit[rot] << 10);
+        to_pivot(placed, piece, rot)
+    })
+    .map(Board::from_bits)
 }
 
 #[cfg(test)]
@@ -163,11 +193,9 @@ mod tests {
     use super::*;
     use crate::oracle;
 
-    /// Cell-by-cell reference for `sky_entries`. Origins run over the board, so no index is negative.
-    fn entry_cells<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
+    /// Cell-by-cell reference for `sky_origins`, as pivot bits.
+    fn sky_cells<const H: usize>(board: Board<H>, piece: usize, rot: usize) -> u64 {
         let mask = MASK[piece][rot];
-        let (px, py) = PIVOT[piece][rot];
-        let offset = usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs());
         let cells: Vec<(usize, usize)> = (0..60)
             .filter(|&b| mask >> b & 1 == 1)
             .map(|b| (b % 10, b / 10))
@@ -175,22 +203,21 @@ mod tests {
         let mut out = 0;
         for origin_row in 0..H {
             for origin_col in 0..10 {
-                let inside = cells.iter().all(|&(c, r)| {
-                    origin_col + c < 10
-                        && origin_row + r < H
-                        && !board.get(origin_col + c, origin_row + r)
-                });
-                if !inside {
+                if cells.iter().any(|&(c, _)| origin_col + c >= 10) {
                     continue;
                 }
-                let sky = cells
+                let fits = cells
                     .iter()
-                    .filter(|&&(c, r)| !cells.contains(&(c, r + 1)))
+                    .filter(|&&(_, r)| origin_row + r < H)
+                    .all(|&(c, r)| !board.get(origin_col + c, origin_row + r));
+                let rise = cells
+                    .iter()
+                    .filter(|&&(c, r)| origin_row + r < H && !cells.contains(&(c, r + 1)))
                     .all(|&(c, r)| {
                         (origin_row + r + 1..H).all(|up| !board.get(origin_col + c, up))
                     });
-                if sky {
-                    out |= 1 << (origin_row * 10 + origin_col + offset);
+                if fits && rise {
+                    out |= 1 << (origin_row * 10 + origin_col + pivot_shift(piece, rot));
                 }
             }
         }
@@ -198,13 +225,14 @@ mod tests {
     }
 
     #[test]
-    fn sky_entries_match_cell_check() {
+    fn sky_origins_match_cell_check() {
         let board = Board::<4>::from_bits(0b0000_0000_1000_0000_0111_0010_0000_0011);
         for piece in [Piece::T, Piece::I, Piece::J, Piece::S, Piece::O] {
             for rot in 0..4 {
+                let p = piece as usize;
                 assert_eq!(
-                    sky_entries(board, piece as usize, rot),
-                    entry_cells(board, piece as usize, rot),
+                    to_pivot(sky_origins(board, p, rot), p, rot),
+                    sky_cells(board, p, rot),
                     "{piece:?} {rot}"
                 );
             }

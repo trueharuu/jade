@@ -326,6 +326,13 @@ name = "jade_core"
 version = "0.1.0"
 
 [[package]]
+name = "jade_nav"
+version = "0.1.0"
+dependencies = [
+ "jade_core",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"

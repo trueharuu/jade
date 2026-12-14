@@ -22,6 +22,23 @@ impl<const H: usize> Board<H> {
         Self((1 << (10 * H)) - 1)
     }
 
+    pub const fn get(&self, col: usize, row: usize) -> bool {
+        let () = Self::VALID;
+        debug_assert!(col < 10 && row < H);
+        self.0 >> (row * 10 + col) & 1 == 1
+    }
+
+    pub const fn set(&mut self, col: usize, row: usize, value: bool) {
+        let () = Self::VALID;
+        debug_assert!(col < 10 && row < H);
+        let bit = 1 << (row * 10 + col);
+        if value {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+
     #[must_use]
     pub const fn lines(n: usize) -> Self {
         let () = Self::VALID;
@@ -35,6 +52,11 @@ impl<const H: usize> Board<H> {
         let () = Self::VALID;
         debug_assert!(bits >> (10 * H) == 0);
         Self(bits)
+    }
+
+    #[must_use]
+    pub const fn bits(self) -> u64 {
+        self.0
     }
 
     /// Whether the board is a perfect clear.
@@ -116,4 +138,35 @@ pub const fn fits<const H: usize>(mask: Board<H>, col: i8, row: i8) -> bool {
 #[must_use]
 pub const fn legal<const H: usize>(board: Board<H>, mask: Board<H>, col: i8, row: i8) -> bool {
     fits(mask, col, row) && (board.0 & (mask.0 << (row * 10 + col))) == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::piece::MASK;
+
+    // Checks each cell of `mask` against the board, one cell at a time.
+    fn cells_inside(mask: u64, col: i32, row: i32, height: i32) -> bool {
+        (0..60i32)
+            .filter(|&b| mask >> b & 1 == 1)
+            .all(|b| (0..10).contains(&(col + b % 10)) && (0..height).contains(&(row + b / 10)))
+    }
+
+    #[test]
+    fn fits_matches_cell_check() {
+        for &mask in MASK.iter().flatten() {
+            for col in -2..12 {
+                for row in -2..8 {
+                    assert_eq!(
+                        fits(Board::<4>(mask), col, row),
+                        cells_inside(mask, col.into(), row.into(), 4)
+                    );
+                    assert_eq!(
+                        fits(Board::<6>(mask), col, row),
+                        cells_inside(mask, col.into(), row.into(), 6)
+                    );
+                }
+            }
+        }
+    }
 }

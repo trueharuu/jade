@@ -4,7 +4,7 @@
 //! above are sky and are not stored. See `docs/movegen-origin.md`.
 
 use jade_core::board::Board;
-use jade_core::piece::{KICKS_I, KICKS_TJLSZ, MASK, PIVOT, Piece};
+use jade_core::piece::{MASK, PIVOT, Piece, kick_table};
 
 const COLUMNS: u64 = 0x3ff;
 
@@ -178,11 +178,7 @@ fn step<const H: usize>(origins: u64, dx: i8, dy: i8) -> u64 {
 /// Returns the pivot of every placement, one board per rotation.
 #[must_use]
 pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4] {
-    let kicks = match piece {
-        Piece::I => Some(&KICKS_I),
-        Piece::O => None,
-        _ => Some(&KICKS_TJLSZ),
-    };
+    let kicks = kick_table(piece);
     let piece = piece as usize;
     let fit: [u64; 4] = std::array::from_fn(|rot| fit(board, piece, rot));
     let mut reach: [u64; 4] = std::array::from_fn(|rot| sky_origins(board, piece, rot));

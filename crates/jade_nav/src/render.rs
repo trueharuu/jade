@@ -3,22 +3,14 @@
 use jade_core::board::Board;
 use jade_core::piece::{MASK, PIVOT, Piece};
 
-/// Vertical bar.
-pub const BAR: &str = "│";
-/// Top-left corner.
-pub const TOP_LEFT: &str = "┌";
-/// Top-right corner.
-pub const TOP_RIGHT: &str = "┐";
-/// Bottom-left corner.
-pub const BOTTOM_LEFT: &str = "└";
-/// Bottom-right corner.
-pub const BOTTOM_RIGHT: &str = "┘";
-/// A single filled cell.
-pub const CELL: &str = "\x1b[48;2;127;127;127m  \x1b[0m";
-/// A single empty cell.
-pub const EMPTY: &str = "  ";
-/// The anchor cell of a placed piece.
-pub const CENTER: &str = "<>";
+const BAR: &str = "│";
+const TOP_LEFT: &str = "┌";
+const TOP_RIGHT: &str = "┐";
+const BOTTOM_LEFT: &str = "└";
+const BOTTOM_RIGHT: &str = "┘";
+const CELL: &str = "\x1b[48;2;127;127;127m  \x1b[0m";
+const EMPTY: &str = "  ";
+const CENTER: &str = "<>";
 
 /// Renders the cell for a given [`Piece`] color.
 #[must_use]

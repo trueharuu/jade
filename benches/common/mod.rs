@@ -11,7 +11,7 @@ pub fn boards<const H: usize>() -> [Board<H>; COUNT] {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
-            let row = if state & 3 == 0 {
+            let row = if state.trailing_zeros() >= 2 {
                 0x3ff
             } else {
                 (state >> 8) & 0x3ff

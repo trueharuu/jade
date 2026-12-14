@@ -4,7 +4,7 @@
 //! States and placements use the pivot as the position, so kick offsets apply to the pivot.
 
 use jade_core::board::Board;
-use jade_core::piece::{KICKS_I, KICKS_TJLSZ, MASK, PIVOT, Piece};
+use jade_core::piece::{MASK, PIVOT, Piece, kick_table};
 
 const SKY_ROWS: usize = 24;
 
@@ -76,12 +76,7 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
             (rot, col + 1, row),
             (rot, col, row - 1),
         ];
-        if piece != Piece::O {
-            let kicks = if piece == Piece::I {
-                &KICKS_I
-            } else {
-                &KICKS_TJLSZ
-            };
+        if let Some(kicks) = kick_table(piece) {
             for to in (0..4).filter(|&to| to != rot) {
                 for &(dx, dy) in kicks[rot][to] {
                     next.push((to, col + i32::from(dx), row + i32::from(dy)));

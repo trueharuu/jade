@@ -10,16 +10,7 @@ pub enum Piece {
     Z,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Rotation {
-    North,
-    East,
-    South,
-    West,
-}
-
-pub const BASE_CELLS: [[(i8, i8); 4]; 7] = [
+const BASE_CELLS: [[(i8, i8); 4]; 7] = [
     [(0, 0), (-1, 0), (1, 0), (0, 1)],  // T
     [(0, 0), (-1, 0), (1, 0), (2, 0)],  // I
     [(0, 0), (-1, 0), (1, 0), (-1, 1)], // J
@@ -70,7 +61,7 @@ pub const MASK: [[u64; 4]; 7] = {
 };
 
 // Indexed [from][to]. Identity transitions are empty. Values are y up.
-pub const KICKS_TJLSZ: [[&[(i8, i8)]; 4]; 4] = [
+const KICKS_TJLSZ: [[&[(i8, i8)]; 4]; 4] = [
     [
         &[],
         &[(0, 0), (-1, 0), (-1, 1), (0, -2), (-1, -2)],
@@ -98,7 +89,7 @@ pub const KICKS_TJLSZ: [[&[(i8, i8)]; 4]; 4] = [
 ];
 
 // Indexed [from][to], solution-finder pivot form (jstris180). Identity transitions are empty.
-pub const KICKS_I: [[&[(i8, i8)]; 4]; 4] = [
+const KICKS_I: [[&[(i8, i8)]; 4]; 4] = [
     [
         &[],
         &[(1, 0), (-1, 0), (2, 0), (-1, -1), (2, 2)],
@@ -124,6 +115,18 @@ pub const KICKS_I: [[&[(i8, i8)]; 4]; 4] = [
         &[],
     ],
 ];
+
+type KickTable = [[&'static [(i8, i8)]; 4]; 4];
+
+/// Kick table of a piece. `None` for O, which never rotates.
+#[must_use]
+pub const fn kick_table(piece: Piece) -> Option<&'static KickTable> {
+    match piece {
+        Piece::I => Some(&KICKS_I),
+        Piece::O => None,
+        _ => Some(&KICKS_TJLSZ),
+    }
+}
 
 // Offset of the pivot inside each MASK, after the mask is shifted to bit 0.
 pub const PIVOT: [[(i8, i8); 4]; 7] = {

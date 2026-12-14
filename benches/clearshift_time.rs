@@ -11,7 +11,7 @@ fn clearshift(c: &mut Criterion) {
             || next4.next().expect("cycle over a non-empty array"),
             |board| black_box(board).clearshift(),
             BatchSize::SmallInput,
-        )
+        );
     });
 
     let boards6 = common::boards::<6>();
@@ -21,7 +21,7 @@ fn clearshift(c: &mut Criterion) {
             || next6.next().expect("cycle over a non-empty array"),
             |board| black_box(board).clearshift(),
             BatchSize::SmallInput,
-        )
+        );
     });
 }
 

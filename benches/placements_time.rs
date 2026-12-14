@@ -31,7 +31,7 @@ fn placements_time(c: &mut Criterion) {
             || next4.next().expect("cycle over a non-empty array"),
             |(board, piece)| black_box(placements(black_box(board), piece)),
             BatchSize::SmallInput,
-        )
+        );
     });
 
     let cases6 = cases::<6>();
@@ -41,7 +41,7 @@ fn placements_time(c: &mut Criterion) {
             || next6.next().expect("cycle over a non-empty array"),
             |(board, piece)| black_box(placements(black_box(board), piece)),
             BatchSize::SmallInput,
-        )
+        );
     });
 }
 

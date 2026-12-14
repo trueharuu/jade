@@ -200,6 +200,9 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
         }
         if let Some(kicks) = kicks {
             for from in 0..4 {
+                if reach[from] == 0 {
+                    continue;
+                }
                 for to in 0..4 {
                     for &(dx, dy) in kicks[from][to] {
                         let (dc, dr) = kick_shift(piece, from, to, dx, dy);

@@ -112,3 +112,8 @@ pub const fn fits<const H: usize>(mask: Board<H>, col: i8, row: i8) -> bool {
     }
     true
 }
+
+#[must_use]
+pub const fn legal<const H: usize>(board: Board<H>, mask: Board<H>, col: i8, row: i8) -> bool {
+    fits(mask, col, row) && (board.0 & (mask.0 << (row * 10 + col))) == 0
+}

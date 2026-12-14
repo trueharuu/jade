@@ -1,0 +1,53 @@
+/// A packed bitboard.
+///
+/// The least significant bit is to be the bottom-left-most cell, increasing right and then up.
+/// Boards are always of width 10, and are const-generic over their height.
+///
+/// There are only two valid heights: 4, and 6. This is enforced at compile time.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Board<const H: usize>(u64);
+
+impl<const H: usize> Board<H> {
+    const VALID: () = assert!(H == 4 || H == 6);
+
+    pub const fn empty() -> Self {
+        let () = Self::VALID;
+        Self(0)
+    }
+
+    pub const fn full() -> Self {
+        let () = Self::VALID;
+        Self((1 << (10 * H)) - 1)
+    }
+
+    pub const fn lines(n: usize) -> Self {
+        let () = Self::VALID;
+        assert!(n <= H);
+        Self((1 << (10 * n)) - 1)
+    }
+
+    /// Whether the board is a perfect clear.
+    /// Note: two-line perfect clears are possible and should be accounted for.
+    pub const fn is_pc(self) -> bool {
+        self.0 == 0xfffff || self.0 == 0xffffffffff || self.0 == 0xfffffffffffffff
+    }
+
+    /// Moves all completely-filled lines to the bottom of the board,
+    /// propagating all other residue upwards.
+    ///
+    /// On already `clearshift`ed boards, this should be a no-op.
+    pub const fn clearshift(self) -> Self {
+        let mut rest = 0;
+        let mut kept = 0;
+        let mut r = 0;
+        while r < H {
+            let row = (self.0 >> (10 * r)) & 0x3ff;
+            if row != 0x3ff {
+                rest |= row << (10 * kept);
+                kept += 1;
+            }
+            r += 1;
+        }
+        Self(Self::lines(H - kept).0 | (rest << (10 * (H - kept))))
+    }
+}

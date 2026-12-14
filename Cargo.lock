@@ -319,6 +319,7 @@ dependencies = [
  "criterion",
  "iai-callgrind",
  "jade_core",
+ "jade_nav",
 ]
 
 [[package]]

@@ -192,9 +192,12 @@ fn step<const H: usize>(origins: u64, dx: i8, dy: i8) -> u64 {
 #[must_use]
 pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4] {
     let kicks = kick_table(piece);
+    // O has one shape, so its four rotations share one search.
+    let rots = if piece == Piece::O { 1 } else { 4 };
     let piece = piece as usize;
-    let fit: [u64; 4] = std::array::from_fn(|rot| fit(board, piece, rot));
-    let mut reach: [u64; 4] = std::array::from_fn(|rot| sky_origins(board, piece, rot));
+    let fit: [u64; 4] = std::array::from_fn(|rot| fit(board, piece, rot.min(rots - 1)));
+    let mut reach: [u64; 4] =
+        std::array::from_fn(|rot| sky_origins(board, piece, rot.min(rots - 1)));
     if let Some(kicks) = kicks {
         for (r, seed) in reach.iter_mut().zip(sky_kicks::<H>(piece, kicks, &fit)) {
             *r |= seed;
@@ -203,7 +206,7 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
 
     loop {
         let before = reach;
-        for rot in 0..4 {
+        for rot in 0..rots {
             let r = reach[rot];
             let moved = step::<H>(r, -1, 0) | step::<H>(r, 1, 0) | step::<H>(r, 0, -1);
             reach[rot] |= moved & fit[rot];
@@ -227,7 +230,8 @@ pub fn placements<const H: usize>(board: Board<H>, piece: Piece) -> [Board<H>; 4
     }
 
     std::array::from_fn(|rot| {
-        let placed = reach[rot] & inside::<H>(board, piece, rot) & !(fit[rot] << 10);
+        let src = rot.min(rots - 1);
+        let placed = reach[src] & inside::<H>(board, piece, src) & !(fit[src] << 10);
         to_pivot(placed, piece, rot)
     })
     .map(Board::from_bits)

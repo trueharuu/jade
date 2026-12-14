@@ -2,7 +2,9 @@
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
-use jade_nav::{movegen, oracle, render};
+use jade_nav::movegen;
+use jade_nav::oracle;
+use jade_nav::render;
 
 const PIECE: Piece = Piece::L;
 

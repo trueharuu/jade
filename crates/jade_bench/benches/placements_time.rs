@@ -1,4 +1,7 @@
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use criterion::BatchSize;
+use criterion::Criterion;
+use criterion::criterion_group;
+use criterion::criterion_main;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 use jade_nav::movegen::placements;

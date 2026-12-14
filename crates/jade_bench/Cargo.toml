@@ -1,0 +1,30 @@
+[package]
+name = "jade_bench"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+criterion = "0.8.2"
+iai-callgrind = "0.16.2"
+jade_core = { path = "../jade_core" }
+jade_nav = { path = "../jade_nav" }
+
+[[bench]]
+name = "clearshift"
+harness = false
+
+[[bench]]
+name = "clearshift_time"
+harness = false
+
+[[bench]]
+name = "placements_time"
+harness = false
+
+[[bench]]
+name = "placements"
+harness = false
+
+[lints]
+workspace = true

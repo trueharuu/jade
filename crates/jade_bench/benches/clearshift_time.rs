@@ -1,4 +1,7 @@
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use criterion::BatchSize;
+use criterion::Criterion;
+use criterion::criterion_group;
+use criterion::criterion_main;
 use std::hint::black_box;
 
 mod common;

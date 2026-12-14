@@ -1,4 +1,6 @@
-use iai_callgrind::{library_benchmark, library_benchmark_group, main};
+use iai_callgrind::library_benchmark;
+use iai_callgrind::library_benchmark_group;
+use iai_callgrind::main;
 use jade_core::board::Board;
 use std::hint::black_box;
 

@@ -1,7 +1,9 @@
 //! Terminal rendering, adapted from rue's `bin` crate.
 
 use jade_core::board::Board;
-use jade_core::piece::{MASK, PIVOT, Piece};
+use jade_core::piece::MASK;
+use jade_core::piece::PIVOT;
+use jade_core::piece::Piece;
 
 const BAR: &str = "│";
 const TOP_LEFT: &str = "┌";

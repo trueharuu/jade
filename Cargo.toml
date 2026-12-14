@@ -5,11 +5,16 @@ edition = "2024"
 publish = false
 
 [dev-dependencies]
+criterion = "0.8.2"
 iai-callgrind = "0.16.2"
 jade_core = { path = "crates/jade_core" }
 
 [[bench]]
 name = "clearshift"
+harness = false
+
+[[bench]]
+name = "clearshift_time"
 harness = false
 
 [workspace]

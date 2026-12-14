@@ -2,14 +2,22 @@ use iai_callgrind::{library_benchmark, library_benchmark_group, main};
 use jade_core::board::Board;
 use std::hint::black_box;
 
+mod common;
+
 #[library_benchmark]
-fn clearshift_4() -> Board<4> {
-    black_box(Board::<4>::from_bits(0x3ff_017ff)).clearshift()
+#[bench::random_4(common::boards::<4>())]
+fn clearshift_4(boards: [Board<4>; common::COUNT]) {
+    for b in boards {
+        black_box(black_box(b).clearshift());
+    }
 }
 
 #[library_benchmark]
-fn clearshift_6() -> Board<6> {
-    black_box(Board::<6>::from_bits((0x3ff << 50) | (0x2a5 << 30) | 0x3ff)).clearshift()
+#[bench::random_6(common::boards::<6>())]
+fn clearshift_6(boards: [Board<6>; common::COUNT]) {
+    for b in boards {
+        black_box(black_box(b).clearshift());
+    }
 }
 
 library_benchmark_group!(

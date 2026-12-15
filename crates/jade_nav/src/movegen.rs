@@ -288,18 +288,29 @@ fn lanes<const H: usize, const N: usize, const P: usize>(
         && (0..4).any(|rot| ((reach[rot] & want[rot]) ^ want[rot]).reduce_or() != 0)
     {
         let mut next = [Simd::splat(0); 4];
+        let mut grown = frontier;
         for rot in 0..rots {
-            let r = frontier[rot];
-            let moved = step::<H, N>(r, -1, 0) | step::<H, N>(r, 1, 0) | step::<H, N>(r, 0, -1);
-            next[rot] = moved & fit[rot];
+            let mut work = frontier[rot];
+            loop {
+                let moved = step::<H, N>(work, -1, 0)
+                    | step::<H, N>(work, 1, 0)
+                    | step::<H, N>(work, 0, -1);
+                let fresh = moved & fit[rot] & !reach[rot];
+                if fresh.reduce_or() == 0 {
+                    break;
+                }
+                reach[rot] |= fresh;
+                grown[rot] |= fresh;
+                work = fresh;
+            }
         }
         if let Some(kicks) = kicks {
             for from in 0..4 {
-                if frontier[from].reduce_or() == 0 {
+                if grown[from].reduce_or() == 0 {
                     continue;
                 }
                 for to in 0..4 {
-                    let mut pending = frontier[from];
+                    let mut pending = grown[from];
                     for &(dx, dy) in kicks[from][to] {
                         if pending.reduce_or() == 0 {
                             break;

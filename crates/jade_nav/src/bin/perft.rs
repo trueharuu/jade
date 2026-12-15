@@ -21,6 +21,31 @@ fn cells(piece: Piece, rot: usize, pivot: usize) -> u64 {
     MASK[piece as usize][rot] << origin
 }
 
+/// Placements of up to four `parents`, one array per parent.
+fn placed<const H: usize>(parents: &[Board<H>], piece: Piece, oracle: bool) -> [[Board<H>; 4]; 4] {
+    let mut lanes = [Board::empty(); 4];
+    lanes[..parents.len()].copy_from_slice(parents);
+    if oracle {
+        lanes.map(|board| oracle::placements(board, piece))
+    } else {
+        movegen::placements_x4(lanes, piece)
+    }
+}
+
+/// Fills `cells_buf` with the distinct cell sets of one parent's placements.
+fn distinct_cells<const H: usize>(placed: &[Board<H>; 4], piece: Piece, cells_buf: &mut Vec<u64>) {
+    cells_buf.clear();
+    for (rot, placed) in placed.iter().enumerate() {
+        let mut bits = placed.bits();
+        while bits != 0 {
+            cells_buf.push(cells(piece, rot, bits.trailing_zeros() as usize));
+            bits &= bits - 1;
+        }
+    }
+    cells_buf.sort_unstable();
+    cells_buf.dedup();
+}
+
 /// Appends the child boards of up to four `parents`, all with `piece` next.
 ///
 /// Children of one parent are distinct by cell set, before rows clear.
@@ -31,30 +56,29 @@ fn successors<const H: usize>(
     cells_buf: &mut Vec<u64>,
     children: &mut Vec<Board<H>>,
 ) {
-    let mut lanes = [Board::empty(); 4];
-    lanes[..parents.len()].copy_from_slice(parents);
-    let placed = if oracle {
-        lanes.map(|board| oracle::placements(board, piece))
-    } else {
-        movegen::placements_x4(lanes, piece)
-    };
-    for (parent, placed) in parents.iter().zip(placed) {
-        cells_buf.clear();
-        for (rot, placed) in placed.iter().enumerate() {
-            let mut bits = placed.bits();
-            while bits != 0 {
-                cells_buf.push(cells(piece, rot, bits.trailing_zeros() as usize));
-                bits &= bits - 1;
-            }
-        }
-        cells_buf.sort_unstable();
-        cells_buf.dedup();
+    for (parent, placed) in parents.iter().zip(placed(parents, piece, oracle)) {
+        distinct_cells(&placed, piece, cells_buf);
         children.extend(
             cells_buf
                 .iter()
                 .map(|&cells| Board::<H>::from_bits(parent.bits() | cells).clearshift()),
         );
     }
+}
+
+/// Counts the children of up to four `parents` without building them.
+fn leaves<const H: usize>(
+    parents: &[Board<H>],
+    piece: Piece,
+    oracle: bool,
+    cells_buf: &mut Vec<u64>,
+) -> u64 {
+    let mut total = 0;
+    for placed in &placed(parents, piece, oracle)[..parents.len()] {
+        distinct_cells(placed, piece, cells_buf);
+        total += cells_buf.len() as u64;
+    }
+    total
 }
 
 /// Reusable storage for one ply.
@@ -83,6 +107,12 @@ fn perft<const H: usize>(
         .expect("one buffer per ply of the queue");
     let mut total = 0;
     for group in boards.chunks(4) {
+        if rest.is_empty() {
+            let count = leaves(group, piece, oracle, &mut ply.cells);
+            *nodes += count;
+            total += count;
+            continue;
+        }
         ply.children.clear();
         successors(group, piece, oracle, &mut ply.cells, &mut ply.children);
         *nodes += ply.children.len() as u64;

@@ -188,13 +188,13 @@ fn kick_shift(piece: usize, from: usize, to: usize, dx: i8, dy: i8) -> (i8, i8) 
 ///
 /// The sky is empty, so every such piece is valid. A target origin at row `r` comes from
 /// an origin at row `r - dr`, which must be at least `H`.
-fn sky_kicks<const H: usize, const N: usize>(
-    piece: usize,
+fn sky_kicks<const H: usize, const N: usize, const P: usize>(
     kicks: &[[&[(i8, i8)]; 4]; 4],
     fit: &[Simd<u64, N>; 4],
 ) -> [Simd<u64, N>; 4] {
     // Three sky rows of ten columns each. No kick drops more than three rows.
     const ROWS: u64 = 0x10_0401;
+    let piece = P;
     let height = i32::try_from(H).expect("height fits in i32");
     let mut seeds = [Simd::splat(0); 4];
     for (from, targets) in kicks.iter().enumerate() {
@@ -245,10 +245,25 @@ fn placements_lanes<const H: usize, const N: usize>(
     boards: Simd<u64, N>,
     piece: Piece,
 ) -> [Simd<u64, N>; 4] {
+    match piece {
+        Piece::T => lanes::<H, N, { Piece::T as usize }>(boards, piece),
+        Piece::I => lanes::<H, N, { Piece::I as usize }>(boards, piece),
+        Piece::J => lanes::<H, N, { Piece::J as usize }>(boards, piece),
+        Piece::L => lanes::<H, N, { Piece::L as usize }>(boards, piece),
+        Piece::O => lanes::<H, N, { Piece::O as usize }>(boards, piece),
+        Piece::S => lanes::<H, N, { Piece::S as usize }>(boards, piece),
+        Piece::Z => lanes::<H, N, { Piece::Z as usize }>(boards, piece),
+    }
+}
+
+fn lanes<const H: usize, const N: usize, const P: usize>(
+    boards: Simd<u64, N>,
+    piece: Piece,
+) -> [Simd<u64, N>; 4] {
     let kicks = kick_table(piece);
     // O has one shape, so its four rotations share one search.
     let rots = if piece == Piece::O { 1 } else { 4 };
-    let piece = piece as usize;
+    let piece = P;
     let fit: [Simd<u64, N>; 4] =
         std::array::from_fn(|rot| fit::<H, N>(boards, piece, rot.min(rots - 1)));
     let open = open::<H, N>(boards);
@@ -257,7 +272,7 @@ fn placements_lanes<const H: usize, const N: usize>(
         sky_origins::<H, N>(open, fit[src], piece, src)
     });
     if let Some(kicks) = kicks {
-        for (r, seed) in reach.iter_mut().zip(sky_kicks::<H, N>(piece, kicks, &fit)) {
+        for (r, seed) in reach.iter_mut().zip(sky_kicks::<H, N, P>(kicks, &fit)) {
             *r |= seed;
         }
     }

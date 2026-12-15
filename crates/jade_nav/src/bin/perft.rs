@@ -3,6 +3,7 @@
 //! Matches the cobra and fusion perft baselines at depths the board height allows.
 //! Distinct cell sets are counted, so rotations that cover the same cells count once.
 
+use clap::Parser;
 use jade_core::board::Board;
 use jade_core::piece::MASK;
 use jade_core::piece::PIVOT;
@@ -86,37 +87,42 @@ fn perft_parallel<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool
     (count, nodes + subtree_nodes)
 }
 
-fn parse_queue(text: &str) -> Option<Vec<Piece>> {
-    let queue = text
-        .chars()
+fn parse_queue(text: &str) -> Result<Vec<Piece>, String> {
+    if text.is_empty() {
+        return Err("the queue is empty".to_owned());
+    }
+    text.chars()
         .map(|c| match c.to_ascii_uppercase() {
-            'T' => Some(Piece::T),
-            'I' => Some(Piece::I),
-            'J' => Some(Piece::J),
-            'L' => Some(Piece::L),
-            'O' => Some(Piece::O),
-            'S' => Some(Piece::S),
-            'Z' => Some(Piece::Z),
-            _ => None,
+            'T' => Ok(Piece::T),
+            'I' => Ok(Piece::I),
+            'J' => Ok(Piece::J),
+            'L' => Ok(Piece::L),
+            'O' => Ok(Piece::O),
+            'S' => Ok(Piece::S),
+            'Z' => Ok(Piece::Z),
+            other => Err(format!("unknown piece `{other}`")),
         })
-        .collect::<Option<Vec<_>>>()?;
-    (!queue.is_empty()).then_some(queue)
+        .collect()
 }
 
-/// Usage: `perft <queue> [oracle]`, for example `perft IOLJSZT`.
-///
-/// The queue uses the letters T I J L O S Z. The `oracle` flag uses the BFS oracle.
+/// Counts placement sequences for a queue on an empty board, with time and nodes/s.
+#[derive(Parser)]
+struct Cli {
+    /// Pieces in order, from T I J L O S Z. For example `IOLJSZT`.
+    #[arg(value_parser = |text: &str| parse_queue(text).map(|_| text.to_owned()))]
+    queue: String,
+    /// Count with the BFS oracle instead of movegen.
+    #[arg(long)]
+    oracle: bool,
+}
+
 #[expect(clippy::cast_precision_loss, reason = "the rate is for display only")]
 fn main() {
-    let mut args = std::env::args().skip(1);
-    let Some(queue) = args.next().and_then(|text| parse_queue(&text)) else {
-        eprintln!("usage: perft <queue of T I J L O S Z> [oracle]");
-        return;
-    };
-    let oracle = args.next().is_some_and(|arg| arg == "oracle");
+    let cli = Cli::parse();
+    let queue = parse_queue(&cli.queue).expect("clap checked the queue");
 
     let start = Instant::now();
-    let (count, nodes) = perft_parallel(Board::<4>::empty(), &queue, oracle);
+    let (count, nodes) = perft_parallel(Board::<4>::empty(), &queue, cli.oracle);
     let secs = start.elapsed().as_secs_f64();
     println!("Count: {count}");
     println!("Nodes: {nodes}");

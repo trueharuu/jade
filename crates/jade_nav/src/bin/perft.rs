@@ -21,80 +21,99 @@ fn cells(piece: Piece, rot: usize, pivot: usize) -> u64 {
     MASK[piece as usize][rot] << origin
 }
 
-/// Writes the distinct cell sets of every placement of `piece` on `board` into `out`.
-fn successors<const H: usize>(board: Board<H>, piece: Piece, oracle: bool, out: &mut Vec<u64>) {
+/// Appends the child boards of up to four `parents`, all with `piece` next.
+///
+/// Children of one parent are distinct by cell set, before rows clear.
+fn successors<const H: usize>(
+    parents: &[Board<H>],
+    piece: Piece,
+    oracle: bool,
+    cells_buf: &mut Vec<u64>,
+    children: &mut Vec<Board<H>>,
+) {
+    let mut lanes = [Board::empty(); 4];
+    lanes[..parents.len()].copy_from_slice(parents);
     let placed = if oracle {
-        oracle::placements(board, piece)
+        lanes.map(|board| oracle::placements(board, piece))
     } else {
-        movegen::placements(board, piece)
+        movegen::placements_x4(lanes, piece)
     };
-    out.clear();
-    for (rot, placed) in placed.iter().enumerate() {
-        let mut bits = placed.bits();
-        while bits != 0 {
-            out.push(cells(piece, rot, bits.trailing_zeros() as usize));
-            bits &= bits - 1;
+    for (parent, placed) in parents.iter().zip(placed) {
+        cells_buf.clear();
+        for (rot, placed) in placed.iter().enumerate() {
+            let mut bits = placed.bits();
+            while bits != 0 {
+                cells_buf.push(cells(piece, rot, bits.trailing_zeros() as usize));
+                bits &= bits - 1;
+            }
         }
+        cells_buf.sort_unstable();
+        cells_buf.dedup();
+        children.extend(
+            cells_buf
+                .iter()
+                .map(|&cells| Board::<H>::from_bits(parent.bits() | cells).clearshift()),
+        );
     }
-    out.sort_unstable();
-    out.dedup();
 }
 
-/// Returns the leaf count. `nodes` counts every placement generated, at every ply.
+/// Reusable storage for one ply.
+#[derive(Clone, Default)]
+struct Ply<const H: usize> {
+    children: Vec<Board<H>>,
+    cells: Vec<u64>,
+}
+
+/// Returns the leaf count of `boards` after `queue`. `nodes` counts every placement
+/// generated, at every ply.
 ///
-/// `bufs` holds one reusable buffer per ply of `queue`.
+/// `bufs` holds one `Ply` per ply of `queue`.
 fn perft<const H: usize>(
-    board: Board<H>,
+    boards: &[Board<H>],
     queue: &[Piece],
     oracle: bool,
     nodes: &mut u64,
-    bufs: &mut [Vec<u64>],
+    bufs: &mut [Ply<H>],
 ) -> u64 {
     let Some((&piece, rest)) = queue.split_first() else {
-        return 1;
+        return boards.len() as u64;
     };
-    let (next, deeper) = bufs
+    let (ply, deeper) = bufs
         .split_first_mut()
         .expect("one buffer per ply of the queue");
-    successors(board, piece, oracle, next);
-    *nodes += next.len() as u64;
-    if rest.is_empty() {
-        return next.len() as u64;
+    let mut total = 0;
+    for group in boards.chunks(4) {
+        ply.children.clear();
+        successors(group, piece, oracle, &mut ply.cells, &mut ply.children);
+        *nodes += ply.children.len() as u64;
+        total += perft(&ply.children, rest, oracle, nodes, deeper);
     }
-    next.iter()
-        .map(|&cells| {
-            let board = Board::<H>::from_bits(board.bits() | cells).clearshift();
-            perft(board, rest, oracle, nodes, deeper)
-        })
-        .sum()
+    total
 }
 
 /// Expands up to three plies serially, then counts the subtrees in parallel.
 /// Returns the leaf count and the nodes, as `perft` does.
-fn perft_parallel<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool) -> (u64, u64) {
+fn perft_parallel<const H: usize>(queue: &[Piece], oracle: bool) -> (u64, u64) {
     let split = queue.len().min(3);
     let mut nodes = 0;
-    let mut boards = vec![board];
+    let mut boards = vec![Board::<H>::empty()];
+    let mut cells = Vec::new();
     for &piece in &queue[..split] {
-        boards = boards
-            .iter()
-            .flat_map(|&board| {
-                let mut next = Vec::new();
-                successors(board, piece, oracle, &mut next);
-                nodes += next.len() as u64;
-                next.into_iter()
-                    .map(move |cells| Board::<H>::from_bits(board.bits() | cells).clearshift())
-            })
-            .collect();
+        let mut next = Vec::new();
+        for group in boards.chunks(4) {
+            successors(group, piece, oracle, &mut cells, &mut next);
+        }
+        nodes += next.len() as u64;
+        boards = next;
     }
     let rest = &queue[split..];
     let (count, subtree_nodes) = boards
-        .par_iter()
+        .par_chunks(4)
         .map_init(
-            || vec![Vec::new(); rest.len()],
-            |bufs, &board| {
+            || vec![Ply::default(); rest.len()],
+            |bufs, group| {
                 let mut subtree_nodes = 0;
-                let count = perft(board, rest, oracle, &mut subtree_nodes, bufs);
+                let count = perft(group, rest, oracle, &mut subtree_nodes, bufs);
                 (count, subtree_nodes)
             },
         )
@@ -150,11 +169,11 @@ enum Height {
 fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
     let start = Instant::now();
     let (count, nodes) = if parallel {
-        perft_parallel(Board::<H>::empty(), queue, oracle)
+        perft_parallel::<H>(queue, oracle)
     } else {
         let mut nodes = 0;
-        let mut bufs = vec![Vec::new(); queue.len()];
-        let count = perft(Board::<H>::empty(), queue, oracle, &mut nodes, &mut bufs);
+        let mut bufs = vec![Ply::<H>::default(); queue.len()];
+        let count = perft(&[Board::empty()], queue, oracle, &mut nodes, &mut bufs);
         (count, nodes)
     };
     let secs = start.elapsed().as_secs_f64();

@@ -9,6 +9,7 @@ use jade_core::piece::PIVOT;
 use jade_core::piece::Piece;
 use jade_nav::movegen;
 use jade_nav::oracle;
+use rayon::prelude::*;
 use std::time::Instant;
 
 /// Cells of one placement. `pivot` is a bit index of the output of `placements`.
@@ -56,6 +57,35 @@ fn perft<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool, nodes: 
         .sum()
 }
 
+/// Expands up to three plies serially, then counts the subtrees in parallel.
+/// Returns the leaf count and the nodes, as `perft` does.
+fn perft_parallel<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool) -> (u64, u64) {
+    let split = queue.len().min(3);
+    let mut nodes = 0;
+    let mut boards = vec![board];
+    for &piece in &queue[..split] {
+        boards = boards
+            .iter()
+            .flat_map(|&board| {
+                let next = successors(board, piece, oracle);
+                nodes += next.len() as u64;
+                next.into_iter()
+                    .map(move |cells| Board::<H>::from_bits(board.bits() | cells).clearshift())
+            })
+            .collect();
+    }
+    let rest = &queue[split..];
+    let (count, subtree_nodes) = boards
+        .par_iter()
+        .map(|&board| {
+            let mut subtree_nodes = 0;
+            let count = perft(board, rest, oracle, &mut subtree_nodes);
+            (count, subtree_nodes)
+        })
+        .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    (count, nodes + subtree_nodes)
+}
+
 fn parse_queue(text: &str) -> Option<Vec<Piece>> {
     let queue = text
         .chars()
@@ -85,9 +115,8 @@ fn main() {
     };
     let oracle = args.next().is_some_and(|arg| arg == "oracle");
 
-    let mut nodes = 0;
     let start = Instant::now();
-    let count = perft(Board::<6>::empty(), &queue, oracle, &mut nodes);
+    let (count, nodes) = perft_parallel(Board::<4>::empty(), &queue, oracle);
     let secs = start.elapsed().as_secs_f64();
     println!("Count: {count}");
     println!("Nodes: {nodes}");

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 jade_core = { path = "../jade_core" }
+rayon = "1.12.0"
 
 [lints]
 workspace = true

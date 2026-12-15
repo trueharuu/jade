@@ -4,6 +4,7 @@
 //! Distinct cell sets are counted, so rotations that cover the same cells count once.
 
 use clap::Parser;
+use clap::ValueEnum;
 use jade_core::board::Board;
 use jade_core::piece::MASK;
 use jade_core::piece::PIVOT;
@@ -114,18 +115,45 @@ struct Cli {
     /// Count with the BFS oracle instead of movegen.
     #[arg(long)]
     oracle: bool,
+    /// Count the subtrees on all cores.
+    #[arg(long)]
+    parallel: bool,
+    /// Board height in rows.
+    #[arg(long, value_enum, default_value = "4")]
+    height: Height,
 }
 
-#[expect(clippy::cast_precision_loss, reason = "the rate is for display only")]
-fn main() {
-    let cli = Cli::parse();
-    let queue = parse_queue(&cli.queue).expect("clap checked the queue");
+#[derive(Clone, Copy, ValueEnum)]
+enum Height {
+    #[value(name = "4")]
+    Four,
+    #[value(name = "6")]
+    Six,
+}
 
+/// Monomorphised per height, so the height stays a const in movegen.
+#[expect(clippy::cast_precision_loss, reason = "the rate is for display only")]
+fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
     let start = Instant::now();
-    let (count, nodes) = perft_parallel(Board::<4>::empty(), &queue, cli.oracle);
+    let (count, nodes) = if parallel {
+        perft_parallel(Board::<H>::empty(), queue, oracle)
+    } else {
+        let mut nodes = 0;
+        let count = perft(Board::<H>::empty(), queue, oracle, &mut nodes);
+        (count, nodes)
+    };
     let secs = start.elapsed().as_secs_f64();
     println!("Count: {count}");
     println!("Nodes: {nodes}");
     println!("Time: {secs:.3}s");
     println!("Nodes/s: {:.0}", nodes as f64 / secs);
+}
+
+fn main() {
+    let cli = Cli::parse();
+    let queue = parse_queue(&cli.queue).expect("clap checked the queue");
+    match cli.height {
+        Height::Four => run::<4>(&queue, cli.oracle, cli.parallel),
+        Height::Six => run::<6>(&queue, cli.oracle, cli.parallel),
+    }
 }

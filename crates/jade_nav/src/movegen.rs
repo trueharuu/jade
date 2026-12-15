@@ -161,18 +161,18 @@ fn band<const H: usize>(lo: usize, hi: usize) -> u64 {
 
 /// Origins that a rise from the sky reaches, with an empty sky above the board.
 fn sky_origins<const H: usize, const N: usize>(
-    board: Simd<u64, N>,
+    open: Simd<u64, N>,
+    fit: Simd<u64, N>,
     piece: usize,
     rot: usize,
 ) -> Simd<u64, N> {
     let mask = MASK[piece][rot];
     let tops = mask & !(mask >> 10);
-    let open = open::<H, N>(board);
     let sky = sky_rows::<H>();
     CELLS[piece][rot]
         .iter()
         .filter(|&&b| tops >> b & 1 == 1)
-        .fold(fit::<H, N>(board, piece, rot), |o, &b| {
+        .fold(fit, |o, &b| {
             o & ((open >> Simd::splat(b as u64)) | Simd::splat(sky[b / 10]))
         })
 }
@@ -251,8 +251,11 @@ fn placements_lanes<const H: usize, const N: usize>(
     let piece = piece as usize;
     let fit: [Simd<u64, N>; 4] =
         std::array::from_fn(|rot| fit::<H, N>(boards, piece, rot.min(rots - 1)));
-    let mut reach: [Simd<u64, N>; 4] =
-        std::array::from_fn(|rot| sky_origins::<H, N>(boards, piece, rot.min(rots - 1)));
+    let open = open::<H, N>(boards);
+    let mut reach: [Simd<u64, N>; 4] = std::array::from_fn(|rot| {
+        let src = rot.min(rots - 1);
+        sky_origins::<H, N>(open, fit[src], piece, src)
+    });
     if let Some(kicks) = kicks {
         for (r, seed) in reach.iter_mut().zip(sky_kicks::<H, N>(piece, kicks, &fit)) {
             *r |= seed;
@@ -392,7 +395,9 @@ mod tests {
         for piece in [Piece::T, Piece::I, Piece::J, Piece::S, Piece::O] {
             for rot in 0..4 {
                 let p = piece as usize;
-                let lanes = sky_origins::<4, 1>(Simd::splat(board.bits()), p, rot);
+                let bits = Simd::splat(board.bits());
+                let lanes =
+                    sky_origins::<4, 1>(open::<4, 1>(bits), fit::<4, 1>(bits, p, rot), p, rot);
                 assert_eq!(
                     to_pivot(lanes, p, rot).to_array()[0],
                     sky_cells(board, p, rot),

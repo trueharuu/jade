@@ -4,4 +4,3 @@ target
 *.pdb
 **/mutants.out*/
 rustc-ice-*.txt
-docs/

@@ -1,0 +1,11 @@
+[package]
+name = "jade_gpu"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+pollster = "1.0.3"
+wgpu = "31.0.1"
+
+[lints]
+workspace = true

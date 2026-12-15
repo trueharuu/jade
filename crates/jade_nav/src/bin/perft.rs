@@ -143,10 +143,26 @@ fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
         (count, nodes)
     };
     let secs = start.elapsed().as_secs_f64();
+    println!(
+        "perft_{H}({}) {}",
+        queue.iter().map(|p| format!("{p:?}")).collect::<String>(),
+        if parallel { "parallel" } else { "serial" }
+    );
     println!("Count: {count}");
     println!("Nodes: {nodes}");
     println!("Time: {secs:.3}s");
-    println!("Nodes/s: {:.0}", nodes as f64 / secs);
+
+    // humanise the output
+    let nps = nodes as f64 / secs;
+    if nps >= 1e9 {
+        println!("Nodes/s: {:.3}B", nps / 1e9);
+    } else if nps >= 1e6 {
+        println!("Nodes/s: {:.3}M", nps / 1e6);
+    } else if nps >= 1e3 {
+        println!("Nodes/s: {:.3}K", nps / 1e3);
+    } else {
+        println!("Nodes/s: {nps:.0}");
+    }
 }
 
 fn main() {

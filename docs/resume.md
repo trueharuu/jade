@@ -1,0 +1,73 @@
+# Resume
+
+Start here. Read this file, then the one plan that matches the task.
+
+## Where things stand
+
+- Commit `91eb481` is `HEAD`. The tree is clean.
+- Movegen (`crates/jade_nav`) is fast and correct against the oracle. Counts match the baselines.
+- Plan for the next big step: `docs/movegen-gpu.md`. Step 1 (backend choice) is done. Step 2 (`crates/jade_gpu` device probe) is done.
+- The probe finds no hardware GPU under WSL. Its test skips there. Next: run it on native Windows.
+
+## Numbers to beat
+
+Queue `TIJLOSZ`, empty board, serial. Counts must match exactly.
+
+| Height | Count | Nodes/s (last measured) |
+|---|---|---|
+| 4 | 1,750,926 | about 5.5M |
+| 6 | 376,113,263 | about 9.1M to 13.9M |
+
+Goal: 100M nodes/s single-threaded at H=6. Measure before and after each change, on one machine.
+
+Instruction counts for `placements` at HEAD (iai-callgrind, `cargo bench -q -p jade_bench --bench placements`):
+- H=4: 7,361,842
+- H=6: 8,157,334
+
+Wall-clock varies about 30%. Use instruction counts for small changes.
+
+## Commands
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features
+cargo test --workspace
+cargo run -q --release -p jade_nav --bin perft -- TIJLOSZ --height 6
+```
+
+## Rules (from AGENTS.md and the user)
+
+- Never commit. The maintainer makes all commits. Propose a message in Conventional Commits form.
+- No co-author lines.
+- Never run `python`. Edit with the edit tool.
+- Write `mina` in lowercase.
+- Prose follows ASD-STE100. Short sentences, active voice, British spelling.
+- Large or risky change: write a plan in `docs/` first.
+- Performance claims need same-machine numbers.
+- Movegen is the reference. Every backend must match it exactly.
+
+## Dead ends (do not retry without new data)
+
+- Per-lane kick shifts for rotation lanes: +37% to +43% instructions.
+- Dropping `reduce_or` early exits in the kick loop: +16%.
+- Forced inlining of `step` and `band`: no change.
+- Skipping rotation 2 for S, Z, I (canonicalisation): wrong on 16,161 of 60,000 oracle checks.
+- Skipping kick steps: not valid. The first-kick rule needs every step.
+- From fusion: perft transposition table, reusing the parent reach set, Kogge-Stone sweeps on the CPU.
+
+## Open items
+
+- Verify the GPU probe on Windows (`cargo test -p jade_gpu -- --nocapture`). Expect a hardware adapter there.
+- Spin detection (None, T, AllSpin per rue's AllSpin+): deferred. Needs a plan in `docs/` first.
+- Queue type for perft (jade_old `Queue`): not started.
+- Allocation review in perft: not started.
+- Packed or cobra-style column layout: parked.
+
+## Where to look
+
+- `docs/movegen-gpu.md`: GPU plan and status.
+- `docs/memory-summary.md`: user preferences and baselines.
+- `docs/movegen-simd-batch.md`: the batched CPU path that the GPU plan builds on.
+- `crates/jade_nav/src/movegen.rs`: movegen. `lanes` is the core loop.
+- `crates/jade_nav/src/oracle.rs`: the reference.
+- `crates/jade_core/src/piece.rs`: masks, pivots, kick tables.

@@ -21,14 +21,14 @@ fn cells(piece: Piece, rot: usize, pivot: usize) -> u64 {
     MASK[piece as usize][rot] << origin
 }
 
-/// Distinct cell sets of every placement of `piece` on `board`.
-fn successors<const H: usize>(board: Board<H>, piece: Piece, oracle: bool) -> Vec<u64> {
+/// Writes the distinct cell sets of every placement of `piece` on `board` into `out`.
+fn successors<const H: usize>(board: Board<H>, piece: Piece, oracle: bool, out: &mut Vec<u64>) {
     let placed = if oracle {
         oracle::placements(board, piece)
     } else {
         movegen::placements(board, piece)
     };
-    let mut out = Vec::new();
+    out.clear();
     for (rot, placed) in placed.iter().enumerate() {
         let mut bits = placed.bits();
         while bits != 0 {
@@ -38,15 +38,25 @@ fn successors<const H: usize>(board: Board<H>, piece: Piece, oracle: bool) -> Ve
     }
     out.sort_unstable();
     out.dedup();
-    out
 }
 
 /// Returns the leaf count. `nodes` counts every placement generated, at every ply.
-fn perft<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool, nodes: &mut u64) -> u64 {
+///
+/// `bufs` holds one reusable buffer per ply of `queue`.
+fn perft<const H: usize>(
+    board: Board<H>,
+    queue: &[Piece],
+    oracle: bool,
+    nodes: &mut u64,
+    bufs: &mut [Vec<u64>],
+) -> u64 {
     let Some((&piece, rest)) = queue.split_first() else {
         return 1;
     };
-    let next = successors(board, piece, oracle);
+    let (next, deeper) = bufs
+        .split_first_mut()
+        .expect("one buffer per ply of the queue");
+    successors(board, piece, oracle, next);
     *nodes += next.len() as u64;
     if rest.is_empty() {
         return next.len() as u64;
@@ -54,7 +64,7 @@ fn perft<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool, nodes: 
     next.iter()
         .map(|&cells| {
             let board = Board::<H>::from_bits(board.bits() | cells).clearshift();
-            perft(board, rest, oracle, nodes)
+            perft(board, rest, oracle, nodes, deeper)
         })
         .sum()
 }
@@ -69,7 +79,8 @@ fn perft_parallel<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool
         boards = boards
             .iter()
             .flat_map(|&board| {
-                let next = successors(board, piece, oracle);
+                let mut next = Vec::new();
+                successors(board, piece, oracle, &mut next);
                 nodes += next.len() as u64;
                 next.into_iter()
                     .map(move |cells| Board::<H>::from_bits(board.bits() | cells).clearshift())
@@ -79,11 +90,14 @@ fn perft_parallel<const H: usize>(board: Board<H>, queue: &[Piece], oracle: bool
     let rest = &queue[split..];
     let (count, subtree_nodes) = boards
         .par_iter()
-        .map(|&board| {
-            let mut subtree_nodes = 0;
-            let count = perft(board, rest, oracle, &mut subtree_nodes);
-            (count, subtree_nodes)
-        })
+        .map_init(
+            || vec![Vec::new(); rest.len()],
+            |bufs, &board| {
+                let mut subtree_nodes = 0;
+                let count = perft(board, rest, oracle, &mut subtree_nodes, bufs);
+                (count, subtree_nodes)
+            },
+        )
         .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     (count, nodes + subtree_nodes)
 }
@@ -139,13 +153,18 @@ fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
         perft_parallel(Board::<H>::empty(), queue, oracle)
     } else {
         let mut nodes = 0;
-        let count = perft(Board::<H>::empty(), queue, oracle, &mut nodes);
+        let mut bufs = vec![Vec::new(); queue.len()];
+        let count = perft(Board::<H>::empty(), queue, oracle, &mut nodes, &mut bufs);
         (count, nodes)
     };
     let secs = start.elapsed().as_secs_f64();
     println!(
         "perft_{H}({}) {}",
-        queue.iter().map(|p| format!("{p:?}")).collect::<String>(),
+        queue
+            .iter()
+            .map(|p| format!("{p:?}"))
+            .collect::<Vec<_>>()
+            .concat(),
         if parallel { "parallel" } else { "serial" }
     );
     println!("Count: {count}");

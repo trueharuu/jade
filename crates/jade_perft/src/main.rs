@@ -169,6 +169,7 @@ fn perft_parallel<const H: usize>(queue: &[Piece], oracle: bool) -> (u64, u64) {
 
 /// Boards per GPU dispatch. Smaller batches lose throughput, see `docs/movegen-gpu.md`.
 const GPU_BATCH: usize = 1 << 18;
+const CHILD_CHUNK: usize = 1 << 12;
 
 /// `perft` with `placements` on the GPU, a batch of `GPU_BATCH` boards at a time.
 ///
@@ -201,7 +202,7 @@ fn perft_gpu<const H: usize>(
         // O has no kicks, and the CPU is faster for it.
         let placed = if piece == Piece::O {
             batch
-                .iter()
+                .par_iter()
                 .map(|&b| movegen::placements(b, piece))
                 .collect()
         } else {
@@ -209,15 +210,27 @@ fn perft_gpu<const H: usize>(
             *wait += start.elapsed();
             placed
         };
+        if rest.is_empty() {
+            let count: u64 = placed.par_iter().map(|p| distinct_count(p, piece)).sum();
+            *nodes += count;
+            total += count;
+            continue;
+        }
+        // Chunks keep the child order, so runs are deterministic.
+        let parts: Vec<Vec<Board<H>>> = batch
+            .par_chunks(CHILD_CHUNK)
+            .zip(placed.par_chunks(CHILD_CHUNK))
+            .map(|(parents, placed)| {
+                let mut out = Vec::new();
+                for (parent, placed) in parents.iter().zip(placed) {
+                    children(*parent, placed, piece, &mut out);
+                }
+                out
+            })
+            .collect();
         next.clear();
-        for (parent, placed) in batch.iter().zip(&placed) {
-            if rest.is_empty() {
-                let count = distinct_count(placed, piece);
-                *nodes += count;
-                total += count;
-            } else {
-                children(*parent, placed, piece, next);
-            }
+        for part in &parts {
+            next.extend_from_slice(part);
         }
         *nodes += next.len() as u64;
         total += perft_gpu(gpu, next, rest, nodes, wait, deeper);

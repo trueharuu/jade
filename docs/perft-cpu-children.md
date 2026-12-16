@@ -71,3 +71,18 @@ Best of alternating runs, H=6 `TIJLOSZ`. The laptop got slower during the sessio
 - Serial: 12% to 14% faster at H=6. H=4 serial gave +5% and -29% in two sessions, so no result there.
 - `--parallel`: 8% to 16% slower in both sessions. Cause not known. The new binary always ran right after the old one, so heat can bias it. Check with instruction counts under WSL before more parallel work.
 - Next: parallel child building, or CPU-GPU overlap. GPU wait is now near half of the `--gpu` time.
+
+## Parallel child building in `--gpu`
+
+`perft_gpu` now builds children on all cores with rayon. Each batch splits into chunks of 4,096 parents. The chunks join in order, so the child order and counts do not change. The last-ply count for O and the O placements also run in parallel.
+
+Four alternating runs at H=6 `TIJLOSZ`, and three at H=4, `--gpu`:
+
+| Height | Before | After | GPU wait |
+|---|---|---|---|
+| 6 | 2.31 s to 2.62 s | 2.07 s to 2.18 s | 1.59 s to 1.74 s, both |
+| 4 | 0.150 s to 0.156 s | 0.116 s to 0.130 s | 0.08 s to 0.09 s, both |
+
+- H=6: best 2.307 s to 2.073 s, 10% faster. That is about 181M nodes/s.
+- CPU time outside GPU wait fell from 0.72 s to 0.93 s, to 0.46 s to 0.50 s.
+- GPU wait is now about 77% of the run. More CPU work gives little. Next: overlap the CPU and GPU, or cut GPU wait.

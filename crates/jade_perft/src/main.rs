@@ -13,14 +13,8 @@ use jade_gpu::Gpu;
 use jade_nav::movegen;
 use jade_nav::oracle;
 use rayon::prelude::*;
+use std::time::Duration;
 use std::time::Instant;
-
-/// Cells of one placement. `pivot` is a bit index of the output of `placements`.
-fn cells(piece: Piece, rot: usize, pivot: usize) -> u64 {
-    let (px, py) = PIVOT[piece as usize][rot];
-    let origin = pivot - (usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs()));
-    MASK[piece as usize][rot] << origin
-}
 
 /// Placements of up to four `parents`, one array per parent.
 fn placed<const H: usize>(parents: &[Board<H>], piece: Piece, oracle: bool) -> [[Board<H>; 4]; 4] {
@@ -33,37 +27,15 @@ fn placed<const H: usize>(parents: &[Board<H>], piece: Piece, oracle: bool) -> [
     }
 }
 
-/// Fills `cells_buf` with the distinct cell sets of one parent's placements.
-fn distinct_cells<const H: usize>(placed: &[Board<H>; 4], piece: Piece, cells_buf: &mut Vec<u64>) {
-    cells_buf.clear();
-    for (rot, placed) in placed.iter().enumerate() {
-        let mut bits = placed.bits();
-        while bits != 0 {
-            cells_buf.push(cells(piece, rot, bits.trailing_zeros() as usize));
-            bits &= bits - 1;
-        }
-    }
-    cells_buf.sort_unstable();
-    cells_buf.dedup();
-}
-
 /// Appends the child boards of up to four `parents`, all with `piece` next.
-///
-/// Children of one parent are distinct by cell set, before rows clear.
 fn successors<const H: usize>(
     parents: &[Board<H>],
     piece: Piece,
     oracle: bool,
-    cells_buf: &mut Vec<u64>,
-    children: &mut Vec<Board<H>>,
+    out: &mut Vec<Board<H>>,
 ) {
-    for (parent, placed) in parents.iter().zip(placed(parents, piece, oracle)) {
-        distinct_cells(&placed, piece, cells_buf);
-        children.extend(
-            cells_buf
-                .iter()
-                .map(|&cells| Board::<H>::from_bits(parent.bits() | cells).clearshift()),
-        );
+    for (&parent, placed) in parents.iter().zip(placed(parents, piece, oracle)) {
+        children(parent, &placed, piece, out);
     }
 }
 
@@ -88,16 +60,41 @@ const LEADER: [[usize; 4]; 7] = {
     out
 };
 
-/// `distinct_cells(placed, piece, _).len()`, without listing the placements.
-fn distinct_count<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> u64 {
+/// Origin sets of one board's placements, indexed by rotation. Each distinct cell set is one
+/// bit: rotation `r` holds `MASK[piece][r]` placements, and is empty unless `r` is a leader.
+fn origins<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> [u64; 4] {
     let p = piece as usize;
-    let mut origins = [0u64; 4];
+    let mut out = [0; 4];
     for (rot, placed) in placed.iter().enumerate() {
         let (px, py) = PIVOT[p][rot];
         let shift = u32::from(py.unsigned_abs()) * 10 + u32::from(px.unsigned_abs());
-        origins[LEADER[p][rot]] |= placed.bits() >> shift;
+        out[LEADER[p][rot]] |= placed.bits() >> shift;
     }
-    origins.iter().map(|o| u64::from(o.count_ones())).sum()
+    out
+}
+
+/// The number of distinct cell sets among one board's placements.
+fn distinct_count<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> u64 {
+    origins(placed, piece)
+        .iter()
+        .map(|o| u64::from(o.count_ones()))
+        .sum()
+}
+
+/// Appends one child of `parent` per distinct cell set, with full rows cleared.
+fn children<const H: usize>(
+    parent: Board<H>,
+    placed: &[Board<H>; 4],
+    piece: Piece,
+    out: &mut Vec<Board<H>>,
+) {
+    for (mask, mut bits) in MASK[piece as usize].iter().zip(origins(placed, piece)) {
+        while bits != 0 {
+            let cells = mask << bits.trailing_zeros();
+            out.push(Board::from_bits(parent.bits() | cells).clearshift());
+            bits &= bits - 1;
+        }
+    }
 }
 
 /// Counts the children of up to four `parents` without building them.
@@ -108,23 +105,16 @@ fn leaves<const H: usize>(parents: &[Board<H>], piece: Piece, oracle: bool) -> u
         .sum()
 }
 
-/// Reusable storage for one ply.
-#[derive(Clone, Default)]
-struct Ply<const H: usize> {
-    children: Vec<Board<H>>,
-    cells: Vec<u64>,
-}
-
 /// Returns the leaf count of `boards` after `queue`. `nodes` counts every placement
 /// generated, at every ply.
 ///
-/// `bufs` holds one `Ply` per ply of `queue`.
+/// `bufs` holds one child buffer per ply of `queue`.
 fn perft<const H: usize>(
     boards: &[Board<H>],
     queue: &[Piece],
     oracle: bool,
     nodes: &mut u64,
-    bufs: &mut [Ply<H>],
+    bufs: &mut [Vec<Board<H>>],
 ) -> u64 {
     let Some((&piece, rest)) = queue.split_first() else {
         return boards.len() as u64;
@@ -140,10 +130,10 @@ fn perft<const H: usize>(
             total += count;
             continue;
         }
-        ply.children.clear();
-        successors(group, piece, oracle, &mut ply.cells, &mut ply.children);
-        *nodes += ply.children.len() as u64;
-        total += perft(&ply.children, rest, oracle, nodes, deeper);
+        ply.clear();
+        successors(group, piece, oracle, ply);
+        *nodes += ply.len() as u64;
+        total += perft(ply, rest, oracle, nodes, deeper);
     }
     total
 }
@@ -154,11 +144,10 @@ fn perft_parallel<const H: usize>(queue: &[Piece], oracle: bool) -> (u64, u64) {
     let split = queue.len().min(3);
     let mut nodes = 0;
     let mut boards = vec![Board::<H>::empty()];
-    let mut cells = Vec::new();
     for &piece in &queue[..split] {
         let mut next = Vec::new();
         for group in boards.chunks(4) {
-            successors(group, piece, oracle, &mut cells, &mut next);
+            successors(group, piece, oracle, &mut next);
         }
         nodes += next.len() as u64;
         boards = next;
@@ -167,7 +156,7 @@ fn perft_parallel<const H: usize>(queue: &[Piece], oracle: bool) -> (u64, u64) {
     let (count, subtree_nodes) = boards
         .par_chunks(4)
         .map_init(
-            || vec![Ply::default(); rest.len()],
+            || vec![Vec::new(); rest.len()],
             |bufs, group| {
                 let mut subtree_nodes = 0;
                 let count = perft(group, rest, oracle, &mut subtree_nodes, bufs);
@@ -184,21 +173,27 @@ const GPU_BATCH: usize = 1 << 18;
 /// `perft` with `placements` on the GPU, a batch of `GPU_BATCH` boards at a time.
 ///
 /// Depth-first over batches, so memory stays near `GPU_BATCH` boards per ply.
+/// `wait` adds up the time spent in GPU calls. `bufs` holds one child buffer per ply.
 fn perft_gpu<const H: usize>(
     gpu: &Gpu<H>,
     boards: &[Board<H>],
     queue: &[Piece],
     nodes: &mut u64,
+    wait: &mut Duration,
+    bufs: &mut [Vec<Board<H>>],
 ) -> u64 {
     let Some((&piece, rest)) = queue.split_first() else {
         return boards.len() as u64;
     };
-    let mut cells = Vec::new();
-    let mut children = Vec::new();
+    let (next, deeper) = bufs
+        .split_first_mut()
+        .expect("one buffer per ply of the queue");
     let mut total = 0;
     for batch in boards.chunks(GPU_BATCH) {
+        let start = Instant::now();
         if rest.is_empty() && piece != Piece::O {
             let count = gpu.leaves(batch, piece);
+            *wait += start.elapsed();
             *nodes += count;
             total += count;
             continue;
@@ -210,25 +205,22 @@ fn perft_gpu<const H: usize>(
                 .map(|&b| movegen::placements(b, piece))
                 .collect()
         } else {
-            gpu.placements_batch(batch, piece)
+            let placed = gpu.placements_batch(batch, piece);
+            *wait += start.elapsed();
+            placed
         };
-        children.clear();
+        next.clear();
         for (parent, placed) in batch.iter().zip(&placed) {
             if rest.is_empty() {
                 let count = distinct_count(placed, piece);
                 *nodes += count;
                 total += count;
             } else {
-                distinct_cells(placed, piece, &mut cells);
-                children.extend(
-                    cells
-                        .iter()
-                        .map(|&cells| Board::<H>::from_bits(parent.bits() | cells).clearshift()),
-                );
+                children(*parent, placed, piece, next);
             }
         }
-        *nodes += children.len() as u64;
-        total += perft_gpu(gpu, &children, rest, nodes);
+        *nodes += next.len() as u64;
+        total += perft_gpu(gpu, next, rest, nodes, wait, deeper);
     }
     total
 }
@@ -284,16 +276,25 @@ enum Height {
 fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool, gpu: bool) {
     // Pipelines compile in `Gpu::new`, outside the timed region.
     let gpu = gpu.then(|| Gpu::<H>::new().expect("--gpu needs a hardware GPU adapter"));
+    let mut wait = Duration::ZERO;
     let start = Instant::now();
     let (count, nodes) = if let Some(gpu) = &gpu {
         let mut nodes = 0;
-        let count = perft_gpu(gpu, &[Board::empty()], queue, &mut nodes);
+        let mut bufs = vec![Vec::new(); queue.len()];
+        let count = perft_gpu(
+            gpu,
+            &[Board::empty()],
+            queue,
+            &mut nodes,
+            &mut wait,
+            &mut bufs,
+        );
         (count, nodes)
     } else if parallel {
         perft_parallel::<H>(queue, oracle)
     } else {
         let mut nodes = 0;
-        let mut bufs = vec![Ply::<H>::default(); queue.len()];
+        let mut bufs = vec![Vec::<Board<H>>::new(); queue.len()];
         let count = perft(&[Board::empty()], queue, oracle, &mut nodes, &mut bufs);
         (count, nodes)
     };
@@ -316,6 +317,9 @@ fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool, gpu: bool)
     println!("Count: {count}");
     println!("Nodes: {nodes}");
     println!("Time: {secs:.3}s");
+    if gpu.is_some() {
+        println!("GPU wait: {:.3}s", wait.as_secs_f64());
+    }
 
     // humanise the output
     let nps = nodes as f64 / secs;
@@ -353,9 +357,27 @@ mod tests {
         Piece::Z,
     ];
 
-    fn count_matches_cells<const H: usize>() {
-        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    /// The distinct cell sets of one board's placements, by listing and sorting.
+    fn distinct_cells<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> Vec<u64> {
+        let p = piece as usize;
         let mut cells = Vec::new();
+        for (rot, placed) in placed.iter().enumerate() {
+            let (px, py) = PIVOT[p][rot];
+            let shift = usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs());
+            let mut bits = placed.bits();
+            while bits != 0 {
+                cells.push(MASK[p][rot] << (bits.trailing_zeros() as usize - shift));
+                bits &= bits - 1;
+            }
+        }
+        cells.sort_unstable();
+        cells.dedup();
+        cells
+    }
+
+    fn matches_listing<const H: usize>() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut got = Vec::new();
         for _ in 0..5000 {
             state ^= state << 13;
             state ^= state >> 7;
@@ -364,19 +386,24 @@ mod tests {
             let board = Board::<H>::from_bits(state & ((1 << (10 * rows)) - 1));
             for piece in PIECES {
                 let placed = movegen::placements(board, piece);
-                distinct_cells(&placed, piece, &mut cells);
-                assert_eq!(
-                    distinct_count(&placed, piece),
-                    cells.len() as u64,
-                    "H={H} {piece:?} {board:?}"
-                );
+                let cells = distinct_cells(&placed, piece);
+                let mut want: Vec<_> = cells
+                    .iter()
+                    .map(|&c| Board::<H>::from_bits(board.bits() | c).clearshift())
+                    .collect();
+                got.clear();
+                children(board, &placed, piece, &mut got);
+                want.sort_unstable();
+                got.sort_unstable();
+                assert_eq!(got, want, "H={H} {piece:?} {board:?}");
+                assert_eq!(distinct_count(&placed, piece), cells.len() as u64);
             }
         }
     }
 
     #[test]
-    fn distinct_count_matches_distinct_cells() {
-        count_matches_cells::<4>();
-        count_matches_cells::<6>();
+    fn children_match_listed_cells() {
+        matches_listing::<4>();
+        matches_listing::<6>();
     }
 }

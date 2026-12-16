@@ -61,10 +61,11 @@ cargo run -q --release -p jade_perft -- TIJLOSZ --height 6
 ## Open items
 
 - `jade_perft --gpu` counts the last ply on the GPU: 108M to 124M nodes/s at H=6 `TIJLOSZ`. See `docs/perft-gpu-leaves.md`.
-- Next: measure transfer against kernel time, then plan child generation on the GPU.
+- CPU child generation: see `docs/perft-cpu-children.md`. `--gpu` is now about 3 s at H=6. `--parallel` may be 8% to 16% slower: not confirmed, check with instruction counts under WSL.
+- Next: parallel child building or CPU-GPU overlap in `--gpu`.
 - Spin detection (None, T, AllSpin per rue's AllSpin+): deferred. Needs a plan in `docs/` first.
 - Queue type for perft (jade_old `Queue`): not started.
-- Allocation review in perft: not started.
+- Allocation review in perft: per-ply buffers done in `perft_gpu`. `jade_gpu` still creates GPU buffers per call.
 - Packed or cobra-style column layout: parked.
 
 ## Where to look

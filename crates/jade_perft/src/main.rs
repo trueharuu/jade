@@ -192,6 +192,13 @@ fn perft_gpu<const H: usize>(
     let mut total = 0;
     for batch in boards.chunks(GPU_BATCH) {
         let start = Instant::now();
+        if let &[second] = rest {
+            let (children, count) = gpu.two_ply(batch, piece, second);
+            *wait += start.elapsed();
+            *nodes += children + count;
+            total += count;
+            continue;
+        }
         if rest.is_empty() && piece != Piece::O {
             let count = gpu.leaves(batch, piece);
             *wait += start.elapsed();
@@ -287,8 +294,14 @@ enum Height {
 /// Monomorphised per height, so the height stays a const in movegen.
 #[expect(clippy::cast_precision_loss, reason = "the rate is for display only")]
 fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool, gpu: bool) {
-    // Pipelines compile in `Gpu::new`, outside the timed region.
-    let gpu = gpu.then(|| Gpu::<H>::new().expect("--gpu needs a hardware GPU adapter"));
+    // Pipelines compile outside the timed region. An empty batch compiles the two-ply pair.
+    let gpu = gpu.then(|| {
+        let gpu = Gpu::<H>::new().expect("--gpu needs a hardware GPU adapter");
+        if let [.., first, second] = *queue {
+            let _ = gpu.two_ply(&[], first, second);
+        }
+        gpu
+    });
     let mut wait = Duration::ZERO;
     let start = Instant::now();
     let (count, nodes) = if let Some(gpu) = &gpu {

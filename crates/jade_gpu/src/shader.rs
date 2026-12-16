@@ -29,16 +29,17 @@ fn shr(a: vec2<u32>, n: u32) -> vec2<u32> {
 fn nz(a: vec2<u32>) -> bool {
     return any(a != vec2<u32>(0u));
 }
+";
 
+const MAIN: &str = "
 @compute @workgroup_size(64)
 fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
     let i = id.y * groups.x * 64u + id.x;
     if i >= arrayLength(&boards) { return; }
     let board = boards[i];
-    let free = ~board;
 ";
 
-/// Threads per workgroup, as `PRELUDE` declares.
+/// Threads per workgroup, as `MAIN` declares.
 pub const WORKGROUP: u32 = 64;
 
 /// Three sky rows of ten columns each. No kick drops more than three rows.
@@ -224,23 +225,16 @@ pub enum Output {
     Count,
 }
 
-/// The kernel for `piece` at height `h`.
-pub fn source(h: usize, piece: Piece, output: Output) -> String {
-    let h = i32::try_from(h).expect("height fits in i32");
+/// The search for `piece` on the WGSL value `board`. Leaves `reach` and `want` in scope.
+fn body(s: &mut String, h: i32, piece: Piece) {
     let kicks = kick_table(piece);
     let rots = if piece == Piece::O { 1 } else { 4 };
     let src = |rot: usize| rot.min(rots - 1);
     let p = piece as usize;
-    let mut s = match output {
-        Output::Pivots => "@group(0) @binding(1) var<storage, read_write> out: array<vec2<u32>>;",
-        Output::Count => "@group(0) @binding(1) var<storage, read_write> out: array<u32>;",
-    }
-    .to_owned();
-    s.push_str(PRELUDE);
-
-    seeds(&mut s, h, p, src);
+    s.push_str("let free = ~board;\n");
+    seeds(s, h, p, src);
     if let Some(kicks) = kicks {
-        sky_kicks(&mut s, h, p, kicks);
+        sky_kicks(s, h, p, kicks);
     }
     s.push_str("var want: array<vec2<u32>, 4>;\n");
     for rot in 0..4 {
@@ -253,11 +247,56 @@ pub fn source(h: usize, piece: Piece, output: Output) -> String {
             shift(&format!("fit[{r}]"), 10),
         );
     }
-    search(&mut s, h, p, rots, kicks);
+    search(s, h, p, rots, kicks);
+}
+
+/// Declares `o{leader}`, the origin set of each distinct mask. Returns the leaders.
+///
+/// Equal cells need an equal mask and an equal origin, so rotations with one mask share one
+/// origin set. `reach` holds origins, so no pivot shift is needed.
+fn origins(s: &mut String, piece: Piece) -> Vec<usize> {
+    let src = |rot: usize| if piece == Piece::O { 0 } else { rot };
+    let masks = MASK[piece as usize];
+    let mut leaders = Vec::new();
+    for (leader, mask) in masks.iter().enumerate() {
+        if masks[..leader].contains(mask) {
+            continue;
+        }
+        let union = (leader..4)
+            .filter(|&r| masks[r] == *mask)
+            .map(|r| format!("(reach[{0}] & want[{0}])", src(r)))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let _ = writeln!(s, "let o{leader} = {union};");
+        leaders.push(leader);
+    }
+    leaders
+}
+
+fn popcount(leaders: &[usize]) -> String {
+    leaders
+        .iter()
+        .map(|l| format!("countOneBits(o{l}.x) + countOneBits(o{l}.y)"))
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+/// The kernel for `piece` at height `h`.
+pub fn source(h: usize, piece: Piece, output: Output) -> String {
+    let h = i32::try_from(h).expect("height fits in i32");
+    let mut s = match output {
+        Output::Pivots => "@group(0) @binding(1) var<storage, read_write> out: array<vec2<u32>>;",
+        Output::Count => "@group(0) @binding(1) var<storage, read_write> out: array<u32>;",
+    }
+    .to_owned();
+    s.push_str(PRELUDE);
+    s.push_str(MAIN);
+    body(&mut s, h, piece);
     match output {
         Output::Pivots => {
-            for (rot, &(px, py)) in PIVOT[p].iter().enumerate() {
-                let r = src(rot);
+            let rots = if piece == Piece::O { 1 } else { 4 };
+            for (rot, &(px, py)) in PIVOT[piece as usize].iter().enumerate() {
+                let r = rot.min(rots - 1);
                 let pivot = i32::from(py.unsigned_abs()) * 10 + i32::from(px.unsigned_abs());
                 let _ = writeln!(
                     s,
@@ -266,28 +305,62 @@ pub fn source(h: usize, piece: Piece, output: Output) -> String {
                 );
             }
         }
-        // Equal cells need an equal mask and an equal origin, so rotations with one mask share
-        // one origin set. `reach` holds origins, so no pivot shift is needed.
         Output::Count => {
-            let mut terms = Vec::new();
-            let masks = MASK[p];
-            for (leader, mask) in masks.iter().enumerate() {
-                if masks[..leader].contains(mask) {
-                    continue;
-                }
-                let union = (leader..4)
-                    .filter(|&r| masks[r] == *mask)
-                    .map(|r| format!("(reach[{0}] & want[{0}])", src(r)))
-                    .collect::<Vec<_>>()
-                    .join(" | ");
-                let _ = writeln!(s, "let o{leader} = {union};");
-                terms.push(format!(
-                    "countOneBits(o{leader}.x) + countOneBits(o{leader}.y)"
-                ));
-            }
-            let _ = writeln!(s, "out[i] = {};", terms.join(" + "));
+            let leaders = origins(&mut s, piece);
+            let _ = writeln!(s, "out[i] = {};", popcount(&leaders));
         }
     }
     s.push_str("}\n");
+    s
+}
+
+/// The kernel for `first` then `second` at height `h`. Writes the child count and the leaf
+/// count of each board.
+pub fn two_ply_source(h: usize, first: Piece, second: Piece) -> String {
+    let hi = i32::try_from(h).expect("height fits in i32");
+    let mut s = "@group(0) @binding(1) var<storage, read_write> out: array<u32>;".to_owned();
+    s.push_str(PRELUDE);
+
+    // `Board::clearshift`, unrolled.
+    s.push_str(
+        "fn clearshift(board: vec2<u32>) -> vec2<u32> {\n\
+         var rest = vec2<u32>(0u); var kept = 0u;\n",
+    );
+    for row in 0..hi {
+        let _ = writeln!(
+            s,
+            "{{ let row = {} & {}; if any(row != {1}) {{ rest |= shl(row, 10u * kept); kept += 1u; }} }}",
+            shift("board", -10 * row),
+            lit(0x3ff),
+        );
+    }
+    let _ = writeln!(
+        s,
+        "let full = 10u * ({h}u - kept);\n\
+         return ~shl(vec2<u32>(0xffffffffu), full) | shl(rest, full);\n}}"
+    );
+
+    s.push_str("fn count(board: vec2<u32>) -> u32 {\n");
+    body(&mut s, hi, second);
+    let leaders = origins(&mut s, second);
+    let _ = writeln!(s, "return {};\n}}", popcount(&leaders));
+
+    s.push_str(MAIN);
+    body(&mut s, hi, first);
+    s.push_str("var children = 0u; var leaves = 0u;\n");
+    for leader in origins(&mut s, first) {
+        let _ = writeln!(
+            s,
+            "{{ var bits = o{leader}; loop {{\n\
+             if !nz(bits) {{ break; }}\n\
+             let at = select(32u + countTrailingZeros(bits.y), countTrailingZeros(bits.x), bits.x != 0u);\n\
+             leaves += count(clearshift(board | shl({}, at)));\n\
+             children += 1u;\n\
+             if bits.x != 0u {{ bits.x &= bits.x - 1u; }} else {{ bits.y &= bits.y - 1u; }}\n\
+             }} }}",
+            lit(MASK[first as usize][leader]),
+        );
+    }
+    s.push_str("out[i * 2u] = children; out[i * 2u + 1u] = leaves;\n}\n");
     s
 }

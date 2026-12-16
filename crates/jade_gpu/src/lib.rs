@@ -5,6 +5,7 @@ mod shader;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 use shader::Output;
+use std::sync::OnceLock;
 use wgpu::util::DeviceExt;
 
 /// The first hardware adapter wgpu finds, or `None` when no GPU is usable.
@@ -37,6 +38,8 @@ pub struct Gpu<const H: usize> {
     pivots: [wgpu::ComputePipeline; 7],
     /// Indexed by `Piece as usize`.
     counts: [wgpu::ComputePipeline; 7],
+    /// Indexed by first piece, then second. Compiled on first use: most pairs never run.
+    pairs: [[OnceLock<wgpu::ComputePipeline>; 7]; 7],
 }
 
 fn pipeline(device: &wgpu::Device, source: String) -> wgpu::ComputePipeline {
@@ -68,6 +71,7 @@ impl<const H: usize> Gpu<H> {
             queue,
             pivots,
             counts,
+            pairs: Default::default(),
         })
     }
 
@@ -107,6 +111,30 @@ impl<const H: usize> Gpu<H> {
                 .iter()
                 .map(|&c| u64::from(u32::from_le_bytes(c)))
                 .sum()
+        })
+    }
+
+    /// The last two plies of perft: `(children, leaves)` over all boards, for `first` then
+    /// `second`. Equal children of one board count once.
+    ///
+    /// # Panics
+    ///
+    /// If the device fails to map the result buffer.
+    #[must_use]
+    pub fn two_ply(&self, boards: &[Board<H>], first: Piece, second: Piece) -> (u64, u64) {
+        let pipeline = self.pairs[first as usize][second as usize]
+            .get_or_init(|| pipeline(&self.device, shader::two_ply_source(H, first, second)));
+        self.dispatch(pipeline, boards, 8, |bytes| {
+            bytes
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .fold((0, 0), |(c, l), pair| {
+                    let (child, leaf) = pair.split_at(4);
+                    let word =
+                        |b: &[u8]| u64::from(u32::from_le_bytes(b.try_into().expect("4 bytes")));
+                    (c + word(child), l + word(leaf))
+                })
         })
     }
 
@@ -247,6 +275,59 @@ mod tests {
                 .sum();
             assert_eq!(gpu.leaves(&boards, piece), cells, "H={H} {piece:?}");
         }
+    }
+
+    /// Distinct children of one board, by listing every placement's cells.
+    fn distinct_children<const H: usize>(board: Board<H>, piece: Piece) -> Vec<Board<H>> {
+        let p = piece as usize;
+        let mut cells = std::collections::BTreeSet::new();
+        for (rot, placed) in placements(board, piece).iter().enumerate() {
+            let (px, py) = PIVOT[p][rot];
+            let shift = usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs());
+            let mut bits = placed.bits();
+            while bits != 0 {
+                cells.insert(MASK[p][rot] << (bits.trailing_zeros() as usize - shift));
+                bits &= bits - 1;
+            }
+        }
+        cells
+            .into_iter()
+            .map(|c| Board::from_bits(board.bits() | c).clearshift())
+            .collect()
+    }
+
+    fn two_ply_matches_cpu<const H: usize>() {
+        let Some(gpu) = Gpu::<H>::new() else {
+            eprintln!("no hardware GPU adapter found, test skipped");
+            return;
+        };
+        let boards = boards::<H>(1000);
+        for first in PIECES {
+            let children: Vec<Vec<Board<H>>> = boards
+                .iter()
+                .map(|&b| distinct_children(b, first))
+                .collect();
+            for second in PIECES {
+                let want = children.iter().fold((0, 0), |(c, l), kids| {
+                    let leaves: u64 = kids
+                        .iter()
+                        .map(|&k| distinct_cells(&placements(k, second), second))
+                        .sum();
+                    (c + kids.len() as u64, l + leaves)
+                });
+                assert_eq!(
+                    gpu.two_ply(&boards, first, second),
+                    want,
+                    "H={H} {first:?} {second:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn two_ply_matches_cpu_all_pairs() {
+        two_ply_matches_cpu::<4>();
+        two_ply_matches_cpu::<6>();
     }
 
     #[test]

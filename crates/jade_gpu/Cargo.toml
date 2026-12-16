@@ -4,8 +4,12 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+jade_core = { path = "../jade_core" }
 pollster = "1.0.3"
 wgpu = "31.0.1"
+
+[dev-dependencies]
+jade_nav = { path = "../jade_nav" }
 
 [lints]
 workspace = true

@@ -101,4 +101,31 @@ Option A would keep `u64` but tie the code to one vendor. It is rejected.
 - Blocked on userspace only: the WSL GPU path exists, but no Vulkan loader or Mesa D3D12 (dzn) driver is installed. `vulkan-dzn` is installed and loads. Device creation fails: `ID3D12DeviceFactory::CreateDevice failed`. The `MESA_D3D12_DEFAULT_ADAPTER_NAME` override did not help. Cause not found.
 - Backend decided: B, wgpu with WGSL. Step 1 done.
 - Step 2 done: `crates/jade_gpu` probes for a hardware wgpu adapter. Software adapters are rejected. The test skips when none exists. In WSL it skips, because the only adapter is llvmpipe.
-- Next: run the probe on Windows to see the real adapter.
+- On native Windows the probe finds Intel(R) UHD Graphics: integrated, Vulkan backend, subgroup size 8 to 32.
+- Steps 3 to 5 done. `jade_gpu::shader` writes one WGSL kernel per piece and height. All masks and kicks are literals from `jade_core`.
+- `Gpu::placements_batch` replaces the free function above. It returns `Vec<[Board<H>; 4]>`, one entry per board, as `placements` does.
+- The equality test passes on the Intel UHD adapter: 5,001 boards, all pieces, H=4 and H=6.
+- `Gpu<H>` compiles the seven pipelines once, in `new`.
+- Step 6 measured with `cargo run -q --release -p jade_gpu --example throughput`. Same laptop, Intel UHD, best of three runs.
+- Input: the first `TIJLOSZ` perft frontier with at least 2^20 boards, cut to 2^20. Every piece runs on the same boards.
+- GPU time is end to end: upload, dispatch and readback. Wall-clock varies about 30%.
+
+Millions of boards per second, H=6:
+
+| Piece | CPU serial | CPU x4 | GPU, batch 2^17 | GPU, batch 2^20 |
+|---|---|---|---|---|
+| T | 0.96 | 1.89 | 12.1 | 15.6 |
+| I | 0.78 | 1.97 | 17.2 | 16.8 |
+| J | 0.68 | 1.97 | 20.8 | 19.8 |
+| L | 0.80 | 2.04 | 16.9 | 20.3 |
+| O | 39.8 | 53.4 | 24.5 | 21.9 |
+| S | 0.90 | 2.33 | 16.7 | 20.9 |
+| Z | 0.90 | 2.44 | 15.9 | 18.6 |
+
+H=4 gives the same picture: T is 3.50 on CPU x4 and 18.7 on the GPU at batch 2^20.
+
+- Result: the GPU wins by 5 to 10 times for every piece except O. Keep the backend.
+- O has no kicks, so the CPU is faster. Use the CPU for O.
+- Batches of 2^14 are 1.5 to 2 times slower than 2^17. The GPU needs large batches.
+- Assumption, not measured: GPU time is about 50 ms per 2^20 boards for every piece, so transfer or allocation may set the limit, not the kernel. Check with timestamp queries before tuning the kernel.
+- Next: step 7, plan device-side leaf counting.

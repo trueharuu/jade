@@ -7,7 +7,10 @@ Start here. Read this file, then the one plan that matches the task.
 - Commit `91eb481` is `HEAD`. The tree is clean.
 - Movegen (`crates/jade_nav`) is fast and correct against the oracle. Counts match the baselines.
 - Plan for the next big step: `docs/movegen-gpu.md`. Step 1 (backend choice) is done. Step 2 (`crates/jade_gpu` device probe) is done.
-- The probe finds no hardware GPU under WSL. Its test skips there. Next: run it on native Windows.
+- The probe finds no hardware GPU under WSL. Its test skips there.
+- On native Windows the probe finds Intel(R) UHD Graphics (integrated, Vulkan, subgroup size 8 to 32).
+- GPU steps 3 to 5 are done. `Gpu::placements_batch` matches the CPU for all pieces at H=4 and H=6.
+- Step 6 is done. The GPU gives 15 to 21M boards/s at batch 2^20, against 2 to 2.5M for CPU x4. O is the exception: the CPU wins. See the table in `docs/movegen-gpu.md`.
 
 ## Numbers to beat
 
@@ -57,7 +60,7 @@ cargo run -q --release -p jade_nav --bin perft -- TIJLOSZ --height 6
 
 ## Open items
 
-- Verify the GPU probe on Windows (`cargo test -p jade_gpu -- --nocapture`). Expect a hardware adapter there.
+- GPU plan step 7: plan device-side leaf counting in a new doc. Also find out whether the GPU time is spent in transfer or in the kernel.
 - Spin detection (None, T, AllSpin per rue's AllSpin+): deferred. Needs a plan in `docs/` first.
 - Queue type for perft (jade_old `Queue`): not started.
 - Allocation review in perft: not started.

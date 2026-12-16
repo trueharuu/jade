@@ -116,7 +116,7 @@ const KICKS_I: [[&[(i8, i8)]; 4]; 4] = [
     ],
 ];
 
-type KickTable = [[&'static [(i8, i8)]; 4]; 4];
+pub type KickTable = [[&'static [(i8, i8)]; 4]; 4];
 
 /// Kick table of a piece. `None` for O, which never rotates.
 #[must_use]

@@ -13,7 +13,6 @@ use jade_core::piece::kick_table;
 
 const PRELUDE: &str = "
 @group(0) @binding(0) var<storage, read> boards: array<vec2<u32>>;
-@group(0) @binding(1) var<storage, read_write> out: array<vec2<u32>>;
 
 fn shl(a: vec2<u32>, n: u32) -> vec2<u32> {
     if n == 0u { return a; }
@@ -216,14 +215,28 @@ fn search(s: &mut String, h: i32, p: usize, rots: usize, kicks: Option<&KickTabl
     );
 }
 
+/// What the kernel writes for each board.
+#[derive(Clone, Copy)]
+pub enum Output {
+    /// Four pivot boards, as `placements` returns.
+    Pivots,
+    /// One `u32`: the number of distinct cell sets.
+    Count,
+}
+
 /// The kernel for `piece` at height `h`.
-pub fn source(h: usize, piece: Piece) -> String {
+pub fn source(h: usize, piece: Piece, output: Output) -> String {
     let h = i32::try_from(h).expect("height fits in i32");
     let kicks = kick_table(piece);
     let rots = if piece == Piece::O { 1 } else { 4 };
     let src = |rot: usize| rot.min(rots - 1);
     let p = piece as usize;
-    let mut s = PRELUDE.to_owned();
+    let mut s = match output {
+        Output::Pivots => "@group(0) @binding(1) var<storage, read_write> out: array<vec2<u32>>;",
+        Output::Count => "@group(0) @binding(1) var<storage, read_write> out: array<u32>;",
+    }
+    .to_owned();
+    s.push_str(PRELUDE);
 
     seeds(&mut s, h, p, src);
     if let Some(kicks) = kicks {
@@ -241,14 +254,39 @@ pub fn source(h: usize, piece: Piece) -> String {
         );
     }
     search(&mut s, h, p, rots, kicks);
-    for (rot, &(px, py)) in PIVOT[p].iter().enumerate() {
-        let r = src(rot);
-        let pivot = i32::from(py.unsigned_abs()) * 10 + i32::from(px.unsigned_abs());
-        let _ = writeln!(
-            s,
-            "out[i * 4u + {rot}u] = {};",
-            shift(&format!("(reach[{r}] & want[{r}])"), pivot)
-        );
+    match output {
+        Output::Pivots => {
+            for (rot, &(px, py)) in PIVOT[p].iter().enumerate() {
+                let r = src(rot);
+                let pivot = i32::from(py.unsigned_abs()) * 10 + i32::from(px.unsigned_abs());
+                let _ = writeln!(
+                    s,
+                    "out[i * 4u + {rot}u] = {};",
+                    shift(&format!("(reach[{r}] & want[{r}])"), pivot)
+                );
+            }
+        }
+        // Equal cells need an equal mask and an equal origin, so rotations with one mask share
+        // one origin set. `reach` holds origins, so no pivot shift is needed.
+        Output::Count => {
+            let mut terms = Vec::new();
+            let masks = MASK[p];
+            for (leader, mask) in masks.iter().enumerate() {
+                if masks[..leader].contains(mask) {
+                    continue;
+                }
+                let union = (leader..4)
+                    .filter(|&r| masks[r] == *mask)
+                    .map(|r| format!("(reach[{0}] & want[{0}])", src(r)))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let _ = writeln!(s, "let o{leader} = {union};");
+                terms.push(format!(
+                    "countOneBits(o{leader}.x) + countOneBits(o{leader}.y)"
+                ));
+            }
+            let _ = writeln!(s, "out[i] = {};", terms.join(" + "));
+        }
     }
     s.push_str("}\n");
     s

@@ -9,6 +9,7 @@ use jade_core::board::Board;
 use jade_core::piece::MASK;
 use jade_core::piece::PIVOT;
 use jade_core::piece::Piece;
+use jade_gpu::Gpu;
 use jade_nav::movegen;
 use jade_nav::oracle;
 use rayon::prelude::*;
@@ -66,19 +67,45 @@ fn successors<const H: usize>(
     }
 }
 
-/// Counts the children of up to four `parents` without building them.
-fn leaves<const H: usize>(
-    parents: &[Board<H>],
-    piece: Piece,
-    oracle: bool,
-    cells_buf: &mut Vec<u64>,
-) -> u64 {
-    let mut total = 0;
-    for placed in &placed(parents, piece, oracle)[..parents.len()] {
-        distinct_cells(placed, piece, cells_buf);
-        total += cells_buf.len() as u64;
+/// Per piece and rotation, the first rotation with the same mask.
+///
+/// Equal cells need an equal mask and an equal origin, so rotations group by mask.
+const LEADER: [[usize; 4]; 7] = {
+    let mut out = [[0; 4]; 7];
+    let mut p = 0;
+    while p < 7 {
+        let mut rot = 0;
+        while rot < 4 {
+            let mut first = 0;
+            while MASK[p][first] != MASK[p][rot] {
+                first += 1;
+            }
+            out[p][rot] = first;
+            rot += 1;
+        }
+        p += 1;
     }
-    total
+    out
+};
+
+/// `distinct_cells(placed, piece, _).len()`, without listing the placements.
+fn distinct_count<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> u64 {
+    let p = piece as usize;
+    let mut origins = [0u64; 4];
+    for (rot, placed) in placed.iter().enumerate() {
+        let (px, py) = PIVOT[p][rot];
+        let shift = u32::from(py.unsigned_abs()) * 10 + u32::from(px.unsigned_abs());
+        origins[LEADER[p][rot]] |= placed.bits() >> shift;
+    }
+    origins.iter().map(|o| u64::from(o.count_ones())).sum()
+}
+
+/// Counts the children of up to four `parents` without building them.
+fn leaves<const H: usize>(parents: &[Board<H>], piece: Piece, oracle: bool) -> u64 {
+    placed(parents, piece, oracle)[..parents.len()]
+        .iter()
+        .map(|placed| distinct_count(placed, piece))
+        .sum()
 }
 
 /// Reusable storage for one ply.
@@ -108,7 +135,7 @@ fn perft<const H: usize>(
     let mut total = 0;
     for group in boards.chunks(4) {
         if rest.is_empty() {
-            let count = leaves(group, piece, oracle, &mut ply.cells);
+            let count = leaves(group, piece, oracle);
             *nodes += count;
             total += count;
             continue;
@@ -151,6 +178,61 @@ fn perft_parallel<const H: usize>(queue: &[Piece], oracle: bool) -> (u64, u64) {
     (count, nodes + subtree_nodes)
 }
 
+/// Boards per GPU dispatch. Smaller batches lose throughput, see `docs/movegen-gpu.md`.
+const GPU_BATCH: usize = 1 << 18;
+
+/// `perft` with `placements` on the GPU, a batch of `GPU_BATCH` boards at a time.
+///
+/// Depth-first over batches, so memory stays near `GPU_BATCH` boards per ply.
+fn perft_gpu<const H: usize>(
+    gpu: &Gpu<H>,
+    boards: &[Board<H>],
+    queue: &[Piece],
+    nodes: &mut u64,
+) -> u64 {
+    let Some((&piece, rest)) = queue.split_first() else {
+        return boards.len() as u64;
+    };
+    let mut cells = Vec::new();
+    let mut children = Vec::new();
+    let mut total = 0;
+    for batch in boards.chunks(GPU_BATCH) {
+        if rest.is_empty() && piece != Piece::O {
+            let count = gpu.leaves(batch, piece);
+            *nodes += count;
+            total += count;
+            continue;
+        }
+        // O has no kicks, and the CPU is faster for it.
+        let placed = if piece == Piece::O {
+            batch
+                .iter()
+                .map(|&b| movegen::placements(b, piece))
+                .collect()
+        } else {
+            gpu.placements_batch(batch, piece)
+        };
+        children.clear();
+        for (parent, placed) in batch.iter().zip(&placed) {
+            if rest.is_empty() {
+                let count = distinct_count(placed, piece);
+                *nodes += count;
+                total += count;
+            } else {
+                distinct_cells(placed, piece, &mut cells);
+                children.extend(
+                    cells
+                        .iter()
+                        .map(|&cells| Board::<H>::from_bits(parent.bits() | cells).clearshift()),
+                );
+            }
+        }
+        *nodes += children.len() as u64;
+        total += perft_gpu(gpu, &children, rest, nodes);
+    }
+    total
+}
+
 fn parse_queue(text: &str) -> Result<Vec<Piece>, String> {
     if text.is_empty() {
         return Err("the queue is empty".to_owned());
@@ -181,6 +263,9 @@ struct Cli {
     /// Count the subtrees on all cores.
     #[arg(long)]
     parallel: bool,
+    /// Generate placements on the GPU, in large batches. O stays on the CPU.
+    #[arg(long, conflicts_with_all = ["oracle", "parallel"])]
+    gpu: bool,
     /// Board height in rows.
     #[arg(long, value_enum, default_value = "4")]
     height: Height,
@@ -196,9 +281,15 @@ enum Height {
 
 /// Monomorphised per height, so the height stays a const in movegen.
 #[expect(clippy::cast_precision_loss, reason = "the rate is for display only")]
-fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
+fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool, gpu: bool) {
+    // Pipelines compile in `Gpu::new`, outside the timed region.
+    let gpu = gpu.then(|| Gpu::<H>::new().expect("--gpu needs a hardware GPU adapter"));
     let start = Instant::now();
-    let (count, nodes) = if parallel {
+    let (count, nodes) = if let Some(gpu) = &gpu {
+        let mut nodes = 0;
+        let count = perft_gpu(gpu, &[Board::empty()], queue, &mut nodes);
+        (count, nodes)
+    } else if parallel {
         perft_parallel::<H>(queue, oracle)
     } else {
         let mut nodes = 0;
@@ -214,7 +305,13 @@ fn run<const H: usize>(queue: &[Piece], oracle: bool, parallel: bool) {
             .map(|p| format!("{p:?}"))
             .collect::<Vec<_>>()
             .concat(),
-        if parallel { "parallel" } else { "serial" }
+        if gpu.is_some() {
+            "gpu"
+        } else if parallel {
+            "parallel"
+        } else {
+            "serial"
+        }
     );
     println!("Count: {count}");
     println!("Nodes: {nodes}");
@@ -237,7 +334,49 @@ fn main() {
     let cli = Cli::parse();
     let queue = parse_queue(&cli.queue).expect("clap checked the queue");
     match cli.height {
-        Height::Four => run::<4>(&queue, cli.oracle, cli.parallel),
-        Height::Six => run::<6>(&queue, cli.oracle, cli.parallel),
+        Height::Four => run::<4>(&queue, cli.oracle, cli.parallel, cli.gpu),
+        Height::Six => run::<6>(&queue, cli.oracle, cli.parallel, cli.gpu),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PIECES: [Piece; 7] = [
+        Piece::T,
+        Piece::I,
+        Piece::J,
+        Piece::L,
+        Piece::O,
+        Piece::S,
+        Piece::Z,
+    ];
+
+    fn count_matches_cells<const H: usize>() {
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut cells = Vec::new();
+        for _ in 0..5000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let rows = (state >> 60) as usize % (H + 1);
+            let board = Board::<H>::from_bits(state & ((1 << (10 * rows)) - 1));
+            for piece in PIECES {
+                let placed = movegen::placements(board, piece);
+                distinct_cells(&placed, piece, &mut cells);
+                assert_eq!(
+                    distinct_count(&placed, piece),
+                    cells.len() as u64,
+                    "H={H} {piece:?} {board:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn distinct_count_matches_distinct_cells() {
+        count_matches_cells::<4>();
+        count_matches_cells::<6>();
     }
 }

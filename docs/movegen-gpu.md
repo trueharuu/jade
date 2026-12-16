@@ -128,4 +128,16 @@ H=4 gives the same picture: T is 3.50 on CPU x4 and 18.7 on the GPU at batch 2^2
 - O has no kicks, so the CPU is faster. Use the CPU for O.
 - Batches of 2^14 are 1.5 to 2 times slower than 2^17. The GPU needs large batches.
 - Assumption, not measured: GPU time is about 50 ms per 2^20 boards for every piece, so transfer or allocation may set the limit, not the kernel. Check with timestamp queries before tuning the kernel.
-- Next: step 7, plan device-side leaf counting.
+- Perft moved to `crates/jade_perft`. `--gpu` runs a hybrid: the GPU generates placements in batches of 2^18 boards. The CPU dedups cells, locks pieces, clears rows and counts. O stays on the CPU.
+- Hybrid perft counts match: H=4 `TIJLOSZ` 1,750,926, H=4 `IOLJSZT` 1,989,861, H=6 `TIJLOSZ` 376,113,263.
+
+H=6 `TIJLOSZ`, same laptop, one run each:
+
+| Mode | Time | Nodes/s |
+|---|---|---|
+| serial | 22.8 s | 18.7M |
+| `--gpu` | 10.8 s, 12.6 s | 39.4M, 33.8M |
+| `--parallel` | 7.5 s | 57.1M |
+
+- The hybrid is about 2 times faster than serial. It is slower than `--parallel`, and it uses one CPU thread.
+- Step 7 done: see `docs/perft-gpu-leaves.md`. Leaf counting on the GPU gives 108M to 124M nodes/s at H=6.

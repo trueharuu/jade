@@ -35,7 +35,7 @@ Wall-clock varies about 30%. Use instruction counts for small changes.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features
 cargo test --workspace
-cargo run -q --release -p jade_nav --bin perft -- TIJLOSZ --height 6
+cargo run -q --release -p jade_perft -- TIJLOSZ --height 6
 ```
 
 ## Rules (from AGENTS.md and the user)
@@ -60,7 +60,8 @@ cargo run -q --release -p jade_nav --bin perft -- TIJLOSZ --height 6
 
 ## Open items
 
-- GPU plan step 7: plan device-side leaf counting in a new doc. Also find out whether the GPU time is spent in transfer or in the kernel.
+- `jade_perft --gpu` counts the last ply on the GPU: 108M to 124M nodes/s at H=6 `TIJLOSZ`. See `docs/perft-gpu-leaves.md`.
+- Next: measure transfer against kernel time, then plan child generation on the GPU.
 - Spin detection (None, T, AllSpin per rue's AllSpin+): deferred. Needs a plan in `docs/` first.
 - Queue type for perft (jade_old `Queue`): not started.
 - Allocation review in perft: not started.

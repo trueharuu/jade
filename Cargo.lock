@@ -640,8 +640,17 @@ dependencies = [
 name = "jade_nav"
 version = "0.1.0"
 dependencies = [
+ "jade_core",
+]
+
+[[package]]
+name = "jade_perft"
+version = "0.1.0"
+dependencies = [
  "clap",
  "jade_core",
+ "jade_gpu",
+ "jade_nav",
  "rayon",
 ]
 

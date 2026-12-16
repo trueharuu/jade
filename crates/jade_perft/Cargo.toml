@@ -1,0 +1,14 @@
+[package]
+name = "jade_perft"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+jade_core = { path = "../jade_core" }
+jade_gpu = { path = "../jade_gpu" }
+jade_nav = { path = "../jade_nav" }
+rayon = "1.12.0"
+
+[lints]
+workspace = true

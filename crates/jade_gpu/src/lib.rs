@@ -4,6 +4,7 @@ mod shader;
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
+use shader::Output;
 use wgpu::util::DeviceExt;
 
 /// The first hardware adapter wgpu finds, or `None` when no GPU is usable.
@@ -28,12 +29,29 @@ const PIECES: [Piece; 7] = [
     Piece::Z,
 ];
 
-/// A device with one compiled kernel per piece, for boards of height `H`.
+/// A device with compiled kernels for boards of height `H`.
 pub struct Gpu<const H: usize> {
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// Indexed by `Piece as usize`.
-    pipelines: [wgpu::ComputePipeline; 7],
+    pivots: [wgpu::ComputePipeline; 7],
+    /// Indexed by `Piece as usize`.
+    counts: [wgpu::ComputePipeline; 7],
+}
+
+fn pipeline(device: &wgpu::Device, source: String) -> wgpu::ComputePipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: None,
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    })
 }
 
 impl<const H: usize> Gpu<H> {
@@ -43,24 +61,13 @@ impl<const H: usize> Gpu<H> {
         let adapter = request_adapter()?;
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-        let pipelines = PIECES.map(|piece| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: None,
-                source: wgpu::ShaderSource::Wgsl(shader::source(H, piece).into()),
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: None,
-                layout: None,
-                module: &module,
-                entry_point: None,
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                cache: None,
-            })
-        });
+        let pivots = PIECES.map(|p| pipeline(&device, shader::source(H, p, Output::Pivots)));
+        let counts = PIECES.map(|p| pipeline(&device, shader::source(H, p, Output::Count)));
         Some(Self {
             device,
             queue,
-            pipelines,
+            pivots,
+            counts,
         })
     }
 
@@ -71,13 +78,51 @@ impl<const H: usize> Gpu<H> {
     /// If the device fails to map the result buffer.
     #[must_use]
     pub fn placements_batch(&self, boards: &[Board<H>], piece: Piece) -> Vec<[Board<H>; 4]> {
-        if boards.is_empty() {
-            return Vec::new();
-        }
-        let pipeline = &self.pipelines[piece as usize];
+        self.dispatch(&self.pivots[piece as usize], boards, 32, |bytes| {
+            bytes
+                .as_chunks::<32>()
+                .0
+                .iter()
+                .map(|board| {
+                    let words = board.as_chunks::<8>().0;
+                    std::array::from_fn(|rot| Board::from_bits(u64::from_le_bytes(words[rot])))
+                })
+                .collect()
+        })
+    }
 
+    /// The number of distinct placements over all boards: the last ply of perft.
+    ///
+    /// Placements with the same cells count once.
+    ///
+    /// # Panics
+    ///
+    /// If the device fails to map the result buffer.
+    #[must_use]
+    pub fn leaves(&self, boards: &[Board<H>], piece: Piece) -> u64 {
+        self.dispatch(&self.counts[piece as usize], boards, 4, |bytes| {
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&c| u64::from(u32::from_le_bytes(c)))
+                .sum()
+        })
+    }
+
+    /// Runs `pipeline` with one thread per board, then reads `stride` bytes per board.
+    fn dispatch<R>(
+        &self,
+        pipeline: &wgpu::ComputePipeline,
+        boards: &[Board<H>],
+        stride: usize,
+        read: impl FnOnce(&[u8]) -> R,
+    ) -> R {
+        if boards.is_empty() {
+            return read(&[]);
+        }
         let input: Vec<u8> = boards.iter().flat_map(|b| b.bits().to_le_bytes()).collect();
-        let size = (input.len() * 4) as u64;
+        let size = (boards.len() * stride) as u64;
         let input = self
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -134,24 +179,15 @@ impl<const H: usize> Gpu<H> {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("device finishes the dispatch");
-        let view = readback.get_mapped_range(..).expect("readback is mapped");
-        let bits: Vec<u64> = view
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|&c| u64::from_le_bytes(c))
-            .collect();
-        bits.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|rots| rots.map(Board::from_bits))
-            .collect()
+        read(&readback.get_mapped_range(..).expect("readback is mapped"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use jade_core::piece::MASK;
+    use jade_core::piece::PIVOT;
     use jade_nav::movegen::placements;
 
     #[test]
@@ -161,6 +197,22 @@ mod tests {
             return;
         };
         println!("{:?}", adapter.get_info());
+    }
+
+    /// Distinct cell sets of one board's placements, by listing every placement.
+    fn distinct_cells<const H: usize>(placed: &[Board<H>; 4], piece: Piece) -> u64 {
+        let p = piece as usize;
+        let mut cells = std::collections::BTreeSet::new();
+        for (rot, placed) in placed.iter().enumerate() {
+            let (px, py) = PIVOT[p][rot];
+            let shift = usize::from(py.unsigned_abs()) * 10 + usize::from(px.unsigned_abs());
+            let mut bits = placed.bits();
+            while bits != 0 {
+                cells.insert(MASK[p][rot] << (bits.trailing_zeros() as usize - shift));
+                bits &= bits - 1;
+            }
+        }
+        cells.len() as u64
     }
 
     /// Deterministic boards: an xorshift stream, with the top rows cleared at random.
@@ -189,6 +241,11 @@ mod tests {
             for (board, got) in boards.iter().zip(&batch) {
                 assert_eq!(*got, placements(*board, piece), "H={H} {piece:?} {board:?}");
             }
+            let cells: u64 = boards
+                .iter()
+                .map(|&b| distinct_cells(&placements(b, piece), piece))
+                .sum();
+            assert_eq!(gpu.leaves(&boards, piece), cells, "H={H} {piece:?}");
         }
     }
 

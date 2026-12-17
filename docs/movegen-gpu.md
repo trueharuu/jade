@@ -97,8 +97,6 @@ Option A would keep `u64` but tie the code to one vendor. It is rejected.
 
 ## Status
 
-- Plan written. No code yet.
-- Blocked on userspace only: the WSL GPU path exists, but no Vulkan loader or Mesa D3D12 (dzn) driver is installed. `vulkan-dzn` is installed and loads. Device creation fails: `ID3D12DeviceFactory::CreateDevice failed`. The `MESA_D3D12_DEFAULT_ADAPTER_NAME` override did not help. Cause not found.
 - Backend decided: B, wgpu with WGSL. Step 1 done.
 - Step 2 done: `crates/jade_gpu` probes for a hardware wgpu adapter. Software adapters are rejected. The test skips when none exists. In WSL it skips, because the only adapter is llvmpipe.
 - On native Windows the probe finds Intel(R) UHD Graphics: integrated, Vulkan backend, subgroup size 8 to 32.

@@ -106,7 +106,7 @@ Differences from rue:
 
 ## Status
 
-Steps 1 to 5 done. Step 6 is open.
+Steps 1 to 6 done. On step 6, mina measured `Spins::None` and found it about as fast as before (2026-12-16).
 
 - `Board::clearshift_with_count` returns the board and the number of full rows. `clearshift` calls it.
 - `Spins` and `Spin` are in `jade_core::spin`.

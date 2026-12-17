@@ -1,33 +1,30 @@
 # Resume
 
-Start here. Read this file, then the one plan that matches the task.
+Start here. Read this file, then the one plan that matches the task. `docs/scope.md` holds the rules of the game.
 
 ## Where things stand
 
-- Commit `91eb481` is `HEAD`. The tree is clean.
-- Movegen (`crates/jade_nav`) is fast and correct against the oracle. Counts match the baselines.
-- Plan for the next big step: `docs/movegen-gpu.md`. Step 1 (backend choice) is done. Step 2 (`crates/jade_gpu` device probe) is done.
-- The probe finds no hardware GPU under WSL. Its test skips there.
-- On native Windows the probe finds Intel(R) UHD Graphics (integrated, Vulkan, subgroup size 8 to 32).
-- GPU steps 3 to 5 are done. `Gpu::placements_batch` matches the CPU for all pieces at H=4 and H=6.
-- Step 6 is done. The GPU gives 15 to 21M boards/s at batch 2^20, against 2 to 2.5M for CPU x4. O is the exception: the CPU wins. See the table in `docs/movegen-gpu.md`.
+- Movegen (`crates/jade_nav`) is correct against the oracle. Movegen work is closed for now (mina, 2026-12-16).
+- `movegen::placements_spin` reports spins under `Spins::None`, `T` and `All`. Every kind per placement is reported. See `docs/spins.md`.
+- Perft (`crates/jade_perft`) runs serial, `--parallel` or `--gpu`. `--gpu` counts the last two plies in one kernel.
+- The GPU code (`crates/jade_gpu`) runs on the Intel UHD adapter of the dev laptop. It has no spins.
 
 ## Numbers to beat
 
-Queue `TIJLOSZ`, empty board, serial. Counts must match exactly.
+Queue `TIJLOSZ`, empty board. Counts must match exactly.
 
-| Height | Count | Nodes/s (last measured) |
-|---|---|---|
-| 4 | 1,750,926 | about 5.5M |
-| 6 | 376,113,263 | about 9.1M to 13.9M |
+| Height | Count | Serial | `--gpu` |
+|---|---|---|---|
+| 4 | 1,750,926 | about 1 s | about 0.06 s |
+| 6 | 376,113,263 | 19 s to 35 s | about 0.4 s, about 1B nodes/s |
 
-Goal: 100M nodes/s single-threaded at H=6. Measure before and after each change, on one machine.
+Measure before and after each change, on one machine.
 
-Instruction counts for `placements` at HEAD (iai-callgrind, `cargo bench -q -p jade_bench --bench placements`):
+Instruction counts for `placements` (iai-callgrind under WSL, `cargo bench -q -p jade_bench --bench placements`), before the spin work:
 - H=4: 7,361,842
 - H=6: 8,157,334
 
-Wall-clock varies about 30%. Use instruction counts for small changes.
+Wall-clock on the dev laptop varies a lot. Use instruction counts for small changes.
 
 ## Commands
 
@@ -58,22 +55,31 @@ cargo run -q --release -p jade_perft -- TIJLOSZ --height 6
 - Skipping kick steps: not valid. The first-kick rule needs every step.
 - From fusion: perft transposition table, reusing the parent reach set, Kogge-Stone sweeps on the CPU.
 
-## Open items
+## Worklist
 
-- `jade_perft --gpu` counts the last ply on the GPU: 108M to 124M nodes/s at H=6 `TIJLOSZ`. See `docs/perft-gpu-leaves.md`.
-- CPU child generation: see `docs/perft-cpu-children.md`. `--gpu` builds children on all cores and takes about 2.1 s at H=6. GPU wait is about 77% of that. `--parallel` may be 8% to 16% slower: not confirmed, check with instruction counts under WSL.
-- Two-ply kernel: `--gpu` counts the last two plies in one dispatch. H=6 `TIJLOSZ` takes about 0.4 s, about 1B nodes/s. See `docs/perft-gpu-two-ply.md`.
-- Next: more plies per kernel, or less transfer per batch.
-- Spin detection: done on the CPU (`movegen::placements_spin`, `oracle::placements_spin`). See `docs/spins.md`. Open: instruction counts for `Spins::None` under WSL. GPU stays without spins.
-- Queue type for perft (jade_old `Queue`): not started.
-- Allocation review in perft: per-ply buffers done in `perft_gpu`. `jade_gpu` still creates GPU buffers per call.
-- Packed or cobra-style column layout: parked.
+In order:
+
+1. Scoring: done, `crates/jade_score`. See `docs/scoring.md`.
+2. Hold and a queue type (jade_old `Queue`).
+3. A search plan for the Jstris Ultra bot. Needs 1 and 2.
+4. The Jstris replay decoder (`docs/jstris-replay-format.md`). No code yet. It does not depend on 1 to 3.
+
+Parked:
+
+- `--parallel` may be 8% to 16% slower after `docs/perft-cpu-children.md`. Not confirmed.
+- More plies per GPU kernel, or less transfer per batch. See `docs/perft-gpu-two-ply.md`.
+- `jade_gpu` creates GPU buffers per call.
+- GPU spins.
+- The debug test suite takes about 2.5 minutes, mostly the two-ply GPU test.
+- Packed or cobra-style column layout.
 
 ## Where to look
 
-- `docs/movegen-gpu.md`: GPU plan and status.
-- `docs/memory-summary.md`: user preferences and baselines.
-- `docs/movegen-simd-batch.md`: the batched CPU path that the GPU plan builds on.
-- `crates/jade_nav/src/movegen.rs`: movegen. `lanes` is the core loop.
+- `docs/scope.md`: game rules, kicks and scoring.
+- `docs/scoring.md`: scoring rules and the `jade_score` crate.
+- `docs/spins.md`: spin rules and design.
+- `docs/movegen-origin.md`, `docs/movegen-simd-batch.md`: movegen design.
+- `docs/movegen-gpu.md`, `docs/perft-*.md`: GPU and perft plans and results.
+- `crates/jade_nav/src/movegen.rs`: movegen. `search` is the core loop.
 - `crates/jade_nav/src/oracle.rs`: the reference.
 - `crates/jade_core/src/piece.rs`: masks, pivots, kick tables.

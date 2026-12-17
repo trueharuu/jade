@@ -87,6 +87,7 @@ Note: solution-finder and Clearra list the vertical signs the other way round. T
 - Full T-spin: both front corners filled. Mini: one front corner filled.
 - Front corners are the two corners on the side the T points to.
 - A placement reached by the 5th SRS test is full. This rule is kept (mina, confirmed).
+- The spin rule is a runtime value: `Spins::None`, `Spins::T` or `Spins::All`. See `docs/spins.md`.
 
 ## Scoring (jade_old model, source of truth)
 

@@ -64,6 +64,15 @@ impl<const H: usize> Board<H> {
     /// On already `clearshift`ed boards, this should be a no-op.
     #[must_use]
     pub const fn clearshift(self) -> Self {
+        self.clearshift_with_count().0
+    }
+
+    /// `clearshift`, and the number of full rows.
+    ///
+    /// Full rows from earlier clears count too. The rows a placement clears are the count
+    /// after it, less the count before it.
+    #[must_use]
+    pub const fn clearshift_with_count(self) -> (Self, usize) {
         let mut rest = 0;
         let mut kept = 0;
         let mut r = 0;
@@ -75,6 +84,41 @@ impl<const H: usize> Board<H> {
             }
             r += 1;
         }
-        Self(Self::lines(H - kept).0 | (rest << (10 * (H - kept))))
+        (
+            Self(Self::lines(H - kept).0 | (rest << (10 * (H - kept)))),
+            H - kept,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn full_rows<const H: usize>(board: Board<H>) -> usize {
+        (0..H).filter(|r| (0..10).all(|c| board.get(c, *r))).count()
+    }
+
+    fn check<const H: usize>() {
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        for i in 0..20_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            // Force some full rows, so the count is not almost always zero.
+            let full = (state >> 58) & ((1 << H) - 1);
+            let rows = (0..H).fold(0, |acc, r| acc | ((full >> r & 1) * (0x3ff << (10 * r))));
+            let board = Board::<H>::from_bits((state | rows) & ((1 << (10 * H)) - 1));
+            let (cleared, count) = board.clearshift_with_count();
+            assert_eq!(count, full_rows(board), "board {i}: {board:?}");
+            assert_eq!(cleared, board.clearshift());
+            assert_eq!(cleared.clearshift_with_count(), (cleared, count));
+        }
+    }
+
+    #[test]
+    fn clearshift_count_matches_row_scan() {
+        check::<4>();
+        check::<6>();
     }
 }

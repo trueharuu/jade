@@ -1,12 +1,12 @@
 # Resume
 
-Start here. Read this file, then the one plan that matches the task. `docs/scope.md` holds the rules of the game.
+Start here. Read this file, then the one plan that matches the task. `docs/scope.md` holds the rules of the game. `docs/jade-old.md` lists what the rewrite must do. The OQB tree generator is the main goal.
 
 ## Where things stand
 
 - Movegen (`crates/jade_nav`) is correct against the oracle. Movegen work is closed for now (mina, 2026-12-16).
 - `movegen::placements_spin` reports spins under `Spins::None`, `T` and `All`. Every kind per placement is reported. See `docs/spins.md`.
-- Perft (`crates/jade_perft`) runs serial, `--parallel` or `--gpu`. `--gpu` counts the last two plies in one kernel.
+- Perft (`crates/jade_perft`) runs serial, `--parallel` or `--gpu`. `--gpu` counts the last two plies in one kernel. Perft does not model hold (mina).
 - The GPU code (`crates/jade_gpu`) runs on the Intel UHD adapter of the dev laptop. It has no spins.
 
 ## Numbers to beat
@@ -60,9 +60,9 @@ cargo run -q --release -p jade_perft -- TIJLOSZ --height 6
 In order:
 
 1. Scoring: done, `crates/jade_score`. See `docs/scoring.md`.
-2. Hold and a queue type (jade_old `Queue`).
-3. A search plan for the Jstris Ultra bot. Needs 1 and 2.
-4. The Jstris replay decoder (`docs/jstris-replay-format.md`). No code yet. It does not depend on 1 to 3.
+2. Best PC score search, with hold and a queue type. Plan: `docs/best-score.md`.
+3. The OQB tree. See `docs/jade-old.md`. Needs 2.
+4. Later: a Jstris Ultra bot, and the Jstris replay decoder (`docs/jstris-replay-format.md`). No code yet. It does not depend on 1 to 3.
 
 Parked:
 
@@ -77,6 +77,9 @@ Parked:
 
 - `docs/scope.md`: game rules, kicks and scoring.
 - `docs/scoring.md`: scoring rules and the `jade_score` crate.
+- `docs/jade-old.md`: what jade_old does, and the target for the rewrite.
+- `docs/best-score.md`: the best PC score search plan. Step 1 is done: `crates/jade_solve` has the queue, hold and the reference search, with tests.
+- `docs/pc-feasibility.md`: PC feasibility tests, parity, and legal boards.
 - `docs/spins.md`: spin rules and design.
 - `docs/movegen-origin.md`, `docs/movegen-simd-batch.md`: movegen design.
 - `docs/movegen-gpu.md`, `docs/perft-*.md`: GPU and perft plans and results.

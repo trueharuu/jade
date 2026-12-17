@@ -10,7 +10,7 @@ The base is a 10x6 `u64` board, whole-board bit operations, SRS 90 degree kicks,
 - Rotation: SRS 90 degrees, Jstris 180 degrees (two tests per half turn).
 - Spins: T-spin, full and mini, with the 3-corner rule.
 - Scoring: the literal in-game score, per the `jade_old` scoring model (below).
-- Attack: out of scope. This will later be a Jstris Ultra bot.
+- Attack: out of scope. The main goal is the OQB tree generator (`docs/jade-old.md`). A Jstris Ultra bot comes later.
 - Height: compile-time `H`, either 4 or 6 lines.
 - Line clears: full rows move to the bottom and are not removed.
 - No cell ever sits above the playfield. In 4-line mode, no cell goes above row 3, and a line shift never turns a valid state invalid. I assume the same for 6-line mode with row 5.

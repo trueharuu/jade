@@ -5,3 +5,7 @@ members = ["crates/*"]
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 missing_panics_doc = { level = "warn", priority = 0 }
+
+# The reference search runs movegen (generic, so compiled here) in a debug-built test.
+[profile.dev.package.jade_solve]
+opt-level = 3

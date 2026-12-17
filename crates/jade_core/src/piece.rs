@@ -10,6 +10,18 @@ pub enum Piece {
     Z,
 }
 
+impl Piece {
+    pub const ALL: [Self; 7] = [
+        Self::T,
+        Self::I,
+        Self::J,
+        Self::L,
+        Self::O,
+        Self::S,
+        Self::Z,
+    ];
+}
+
 const BASE_CELLS: [[(i8, i8); 4]; 7] = [
     [(0, 0), (-1, 0), (1, 0), (0, 1)],  // T
     [(0, 0), (-1, 0), (1, 0), (2, 0)],  // I

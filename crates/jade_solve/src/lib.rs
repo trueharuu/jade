@@ -4,6 +4,7 @@ mod columns;
 pub mod fixture;
 pub mod memo;
 pub mod reference;
+pub mod tiling;
 
 use jade_core::piece::MASK;
 use jade_core::piece::PIVOT;

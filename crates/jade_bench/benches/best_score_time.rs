@@ -1,4 +1,4 @@
-//! Mean time per best-score call over the 840 `T*p4` queues on the jigsaw board.
+//! Mean time per best-score call: `T*p4` on the jigsaw board, and `[JLO]!*p4` on PCO.
 
 use criterion::BatchSize;
 use criterion::Criterion;
@@ -29,5 +29,19 @@ fn best_score(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, best_score);
+fn best_score_pco(c: &mut Criterion) {
+    let queues = fixture::jlo_p4();
+    let mut next = queues.iter().cycle().copied();
+    // One solver for all calls: the field cache stays warm, as in an OQB tree.
+    let mut solver = memo::Solver::default();
+    c.bench_function("best_score/pco/warm", |b| {
+        b.iter_batched(
+            || next.next().expect("cycle over a non-empty list"),
+            |q| black_box(solver.best(fixture::PCO, None, q, State::default())),
+            BatchSize::SmallInput,
+        );
+    });
+}
+
+criterion_group!(benches, best_score, best_score_pco);
 criterion_main!(benches);

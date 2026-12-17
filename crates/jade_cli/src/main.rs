@@ -36,8 +36,10 @@ enum Command {
         #[arg(long, value_enum, default_value_t = Search::Memo)]
         search: Search,
     },
-    /// Mean time per best-score call over the 840 `T*p4` queues on the jigsaw board.
+    /// Mean time per best-score call over every queue of a fixture.
     Bench {
+        #[arg(long, value_enum, default_value_t = Fixture::Jigsaw)]
+        fixture: Fixture,
         #[arg(long, value_enum, default_value_t = Search::Memo)]
         search: Search,
         /// Passes over all queues.
@@ -47,18 +49,44 @@ enum Command {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum Fixture {
+    /// `T*p4` on the jigsaw board: 840 queues.
+    Jigsaw,
+    /// `[JLO]!*p4` on PCO: 5,040 queues.
+    Pco,
+}
+
+impl Fixture {
+    fn cases(self) -> (Board<4>, Vec<Queue>) {
+        match self {
+            Self::Jigsaw => (fixture::JIGSAW, fixture::t_p4()),
+            Self::Pco => (fixture::PCO, fixture::jlo_p4()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum Search {
     /// Search A: every path. Slow; for checks.
     Reference,
-    /// Search B: value memo.
+    /// Search B: value memo, with a new field cache for each call.
     Memo,
+    /// Search B with one field cache for all calls.
+    Warm,
 }
 
 impl Search {
-    fn best(self, board: Board<4>, hold: Option<Piece>, queue: Queue) -> Option<jade_solve::Best> {
+    fn best(
+        self,
+        solver: &mut memo::Solver,
+        board: Board<4>,
+        hold: Option<Piece>,
+        queue: Queue,
+    ) -> Option<jade_solve::Best> {
         match self {
             Self::Reference => reference::best(board, hold, queue, State::default()),
             Self::Memo => memo::best(board, hold, queue, State::default()),
+            Self::Warm => solver.best(board, hold, queue, State::default()),
         }
     }
 }
@@ -109,7 +137,7 @@ fn main() {
             search,
         } => {
             let start = Instant::now();
-            let best = search.best(board, hold, queue);
+            let best = search.best(&mut memo::Solver::default(), board, hold, queue);
             let time = start.elapsed();
             let Some(best) = best else {
                 println!("No PC.");
@@ -133,25 +161,42 @@ fn main() {
             println!("Score: {}", best.score);
             println!("Time: {:.3} ms", time.as_secs_f64() * 1e3);
         }
-        Command::Bench { search, rounds } => {
-            let queues = fixture::t_p4();
-            let start = Instant::now();
+        Command::Bench {
+            fixture,
+            search,
+            rounds,
+        } => {
+            let (board, queues) = fixture.cases();
+            let mut solver = memo::Solver::default();
             let mut pcs = 0;
+            let mut times = Vec::new();
             for _ in 0..rounds {
+                let start = Instant::now();
                 pcs = queues
                     .iter()
-                    .filter(|&&q| search.best(fixture::JIGSAW, None, q).is_some())
+                    .filter(|&&q| search.best(&mut solver, board, None, q).is_some())
                     .count();
+                times.push(start.elapsed().as_secs_f64());
             }
-            let calls = u32::try_from(queues.len()).expect("840 queues") * rounds;
-            let time = start.elapsed();
+            let per_call =
+                1e6 / f64::from(u32::try_from(queues.len()).expect("fewer than 2^32 queues"));
+            let total: f64 = times.iter().sum();
             println!("PCs: {pcs}/{}", queues.len());
-            println!("Calls: {calls}");
-            println!("Total: {:.3} s", time.as_secs_f64());
+            println!("Rounds: {rounds} of {} calls", queues.len());
+            println!("Total: {total:.3} s");
             println!(
                 "Mean: {:.1} µs per call",
-                time.as_secs_f64() * 1e6 / f64::from(calls)
+                total * per_call / f64::from(rounds)
             );
+            if let [first, rest @ ..] = times.as_slice()
+                && !rest.is_empty()
+            {
+                println!("First round: {:.1} µs per call", first * per_call);
+                println!(
+                    "Later rounds: {:.1} µs per call",
+                    rest.iter().sum::<f64>() * per_call / f64::from(rounds - 1)
+                );
+            }
         }
     }
 }

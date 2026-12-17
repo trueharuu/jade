@@ -1,5 +1,6 @@
 //! Best PC score search. See `docs/best-score.md`.
 
+mod columns;
 pub mod fixture;
 pub mod memo;
 pub mod reference;

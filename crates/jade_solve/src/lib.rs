@@ -1,5 +1,7 @@
 //! Best PC score search. See `docs/best-score.md`.
 
+pub mod fixture;
+pub mod memo;
 pub mod reference;
 
 use jade_core::piece::MASK;
@@ -101,6 +103,12 @@ pub struct Step {
 }
 
 impl Step {
+    /// Bit of the pivot, as `jade_nav::render::placement` takes it.
+    #[must_use]
+    pub const fn pivot(self) -> u32 {
+        self.origin as u32 + pivot_shift(self.piece, self.rot as usize)
+    }
+
     #[must_use]
     pub const fn cells(self) -> u64 {
         MASK[self.piece as usize][self.rot as usize] << self.origin

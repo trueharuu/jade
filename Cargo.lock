@@ -620,6 +620,19 @@ dependencies = [
  "iai-callgrind",
  "jade_core",
  "jade_nav",
+ "jade_score",
+ "jade_solve",
+]
+
+[[package]]
+name = "jade_cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "jade_core",
+ "jade_nav",
+ "jade_score",
+ "jade_solve",
 ]
 
 [[package]]

@@ -8,6 +8,8 @@ use jade_score::State;
 use jade_solve::Best;
 use jade_solve::Queue;
 use jade_solve::Take;
+use jade_solve::fixture;
+use jade_solve::memo;
 use jade_solve::reference;
 use jade_solve::takes;
 
@@ -61,8 +63,21 @@ fn replay(
 }
 
 fn solve(board: u64, hold: Option<Piece>, pieces: &[Piece]) -> Option<Best> {
-    let (b, q) = (Board::from_bits(board), queue(pieces));
-    let best = reference::best(b, hold, q, State::default())?;
+    check(Board::from_bits(board), hold, queue(pieces))
+}
+
+/// Runs search A and search B. They must agree on the score, and both paths must replay.
+fn check(b: Board<4>, hold: Option<Piece>, q: Queue) -> Option<Best> {
+    let best = reference::best(b, hold, q, State::default());
+    let fast = memo::best(b, hold, q, State::default());
+    assert_eq!(
+        best.as_ref().map(|x| x.score),
+        fast.as_ref().map(|x| x.score)
+    );
+    if let Some(fast) = &fast {
+        replay(b, hold, q, State::default(), fast);
+    }
+    let best = best?;
     replay(b, hold, q, State::default(), &best);
     Some(best)
 }
@@ -165,36 +180,13 @@ fn chained_pc() {
     assert_eq!(best.steps.len(), 6);
 }
 
-/// mina's jigsaw case, top row first:
-///
-/// ```text
-/// ###______#
-/// ##_______#
-/// ###_##__##
-/// ##########
-/// ```
-const JIGSAW: u64 = 0x3ff | 0x337 << 10 | 0x203 << 20 | 0x207 << 30;
-
 #[test]
 fn jigsaw_t_p4() {
-    let rest: Vec<Piece> = Piece::ALL.into_iter().collect();
-    let mut total = 0;
-    let mut pcs = 0;
-    for a in &rest {
-        for b in &rest {
-            for c in &rest {
-                for d in &rest {
-                    let four = [*a, *b, *c, *d];
-                    if (1..4).any(|i| four[..i].contains(&four[i])) {
-                        continue;
-                    }
-                    total += 1;
-                    let pieces = [Piece::T, *a, *b, *c, *d];
-                    pcs += usize::from(solve(JIGSAW, None, &pieces).is_some());
-                }
-            }
-        }
-    }
+    let queues = fixture::t_p4();
+    let pcs = queues
+        .iter()
+        .filter(|&&q| check(fixture::JIGSAW, None, q).is_some())
+        .count();
     // jade_old's fixture `tests/jigsaw` gives 587/840 with hold.
-    assert_eq!((pcs, total), (587, 840));
+    assert_eq!((pcs, queues.len()), (587, 840));
 }

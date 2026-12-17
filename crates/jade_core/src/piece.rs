@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Piece {
     T,
@@ -20,6 +20,24 @@ impl Piece {
         Self::S,
         Self::Z,
     ];
+}
+
+impl TryFrom<char> for Piece {
+    type Error = char;
+
+    /// Upper or lower case. The error is the character.
+    fn try_from(c: char) -> Result<Self, char> {
+        match c.to_ascii_uppercase() {
+            'T' => Ok(Self::T),
+            'I' => Ok(Self::I),
+            'J' => Ok(Self::J),
+            'L' => Ok(Self::L),
+            'O' => Ok(Self::O),
+            'S' => Ok(Self::S),
+            'Z' => Ok(Self::Z),
+            _ => Err(c),
+        }
+    }
 }
 
 const BASE_CELLS: [[(i8, i8); 4]; 7] = [

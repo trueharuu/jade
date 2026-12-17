@@ -4,7 +4,7 @@ use jade_core::board::Board;
 use jade_core::spin::Spin;
 
 /// B2B and combo state between placements.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct State {
     pub b2b: bool,
     /// `None` when the last placement cleared no lines.

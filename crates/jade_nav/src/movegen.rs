@@ -486,7 +486,8 @@ pub fn placements_spin<const H: usize>(
     spins: Spins,
 ) -> [[Board<H>; 4]; 3] {
     let empty = [Board::empty(); 4];
-    if spins == Spins::None || piece == Piece::O {
+    // Only T spins under `Spins::T`, so other pieces skip the slower spin search.
+    if spins == Spins::None || piece == Piece::O || (spins == Spins::T && piece != Piece::T) {
         return [placements(board, piece), empty, empty];
     }
     let found = search_spin::<H>(Simd::splat(board.bits()), piece);

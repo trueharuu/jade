@@ -1,6 +1,8 @@
 //! Search B: a memo of the best score still to come from each state.
 
 use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
+use std::hash::Hasher;
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
@@ -16,12 +18,32 @@ use crate::Take;
 use crate::pivot_shift;
 use crate::takes;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct Key {
-    board: u64,
-    hold: Option<Piece>,
-    pos: u8,
-    state: State,
+/// Board (40 bits), hold (3), queue position (5), B2B (1) and combo + 1 (15). The table hashes this word.
+type Key = u64;
+
+fn key(board: Board<4>, hold: Option<Piece>, pos: usize, state: State) -> Key {
+    let hold = hold.map_or(7, |p| p as u64);
+    let combo = state.combo.map_or(0, |c| u64::from(c) + 1);
+    debug_assert!(pos < 32 && combo < 1 << 15);
+    board.bits() | hold << 40 | (pos as u64) << 43 | u64::from(state.b2b) << 48 | combo << 49
+}
+
+/// One multiply. The key is one word, so `SipHash` costs more than it gains.
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn write(&mut self, _: &[u8]) {
+        unreachable!("only `u64` keys are hashed");
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
 }
 
 /// Best score still to come, and the first take and step. `None`: no path ends in a PC.
@@ -32,7 +54,7 @@ type Value = Option<(u32, Take, Step)>;
 pub fn best(board: Board<4>, hold: Option<Piece>, queue: Queue, state: State) -> Option<Best> {
     let mut search = Search {
         queue,
-        memo: HashMap::new(),
+        memo: HashMap::default(),
     };
     let (score, ..) = search.value(board, hold, 0, state)?;
     let mut steps = Vec::new();
@@ -54,17 +76,12 @@ pub fn best(board: Board<4>, hold: Option<Piece>, queue: Queue, state: State) ->
 
 struct Search {
     queue: Queue,
-    memo: HashMap<Key, Value>,
+    memo: HashMap<Key, Value, BuildHasherDefault<KeyHasher>>,
 }
 
 impl Search {
     fn value(&mut self, board: Board<4>, hold: Option<Piece>, pos: usize, state: State) -> Value {
-        let key = Key {
-            board: board.bits(),
-            hold,
-            pos: u8::try_from(pos).expect("queue position is below 22"),
-            state,
-        };
+        let key = key(board, hold, pos, state);
         if let Some(&value) = self.memo.get(&key) {
             return value;
         }

@@ -16,14 +16,14 @@ fn best_score(c: &mut Criterion) {
     c.bench_function("best_score/jigsaw/memo", |b| {
         b.iter_batched(
             || next.next().expect("cycle over a non-empty list"),
-            |q| black_box(memo::best(fixture::JIGSAW, None, q, State::default())),
+            |q| black_box(memo::best(fixture::JIGSAW, q, State::default())),
             BatchSize::SmallInput,
         );
     });
     c.bench_function("best_score/jigsaw/reference", |b| {
         b.iter_batched(
             || next.next().expect("cycle over a non-empty list"),
-            |q| black_box(reference::best(fixture::JIGSAW, None, q, State::default())),
+            |q| black_box(reference::best(fixture::JIGSAW, q, State::default())),
             BatchSize::SmallInput,
         );
     });
@@ -37,7 +37,7 @@ fn best_score_pco(c: &mut Criterion) {
     c.bench_function("best_score/pco/warm", |b| {
         b.iter_batched(
             || next.next().expect("cycle over a non-empty list"),
-            |q| black_box(solver.best(fixture::PCO, None, q, State::default())),
+            |q| black_box(solver.best(fixture::PCO, q, State::default())),
             BatchSize::SmallInput,
         );
     });

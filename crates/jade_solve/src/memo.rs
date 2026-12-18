@@ -116,40 +116,29 @@ pub struct Solver {
 }
 
 impl Solver {
-    /// The best path that ends in a PC, or `None` if no path does.
-    pub fn best(
-        &mut self,
-        board: Board<4>,
-        hold: Option<Piece>,
-        queue: Queue,
-        state: State,
-    ) -> Option<Best> {
+    /// The best path that ends in a PC, or `None` if no path does. Hold starts empty: to start
+    /// with a piece in hold, put it at the front of the queue. The two give the same orders.
+    pub fn best(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Best> {
         self.memo.clear();
         self.partial = false;
-        let (score, ..) = self.value(queue, board, hold, 0, state)?;
-        let steps = self.walk(queue, board, hold, state, false);
+        let (score, ..) = self.value(queue, board, None, 0, state)?;
+        let steps = self.walk(queue, board, state, false);
         Some(Best { score, steps })
     }
 
     /// The best path with a PC, or else the best partial path. After the last PC, the pieces
     /// left score as a partial path. `None` if no piece can be placed. See `docs/partial.md`.
-    pub fn outcome(
-        &mut self,
-        board: Board<4>,
-        hold: Option<Piece>,
-        queue: Queue,
-        state: State,
-    ) -> Option<Outcome> {
+    pub fn outcome(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Outcome> {
         self.memo.clear();
         self.tails.clear();
         self.partial = true;
-        if let Some((score, ..)) = self.value(queue, board, hold, 0, state) {
-            let steps = self.walk(queue, board, hold, state, false);
+        if let Some((score, ..)) = self.value(queue, board, None, 0, state) {
+            let steps = self.walk(queue, board, state, false);
             return Some(Outcome::Pc(Best { score, steps }));
         }
-        let (score, first) = self.tail(queue, board, hold, 0, state);
+        let (score, first) = self.tail(queue, board, None, 0, state);
         first?;
-        let steps = self.walk(queue, board, hold, state, true);
+        let steps = self.walk(queue, board, state, true);
         Some(Outcome::Partial(Best { score, steps }))
     }
 
@@ -158,11 +147,11 @@ impl Solver {
         &mut self,
         queue: Queue,
         mut board: Board<4>,
-        mut hold: Option<Piece>,
         mut state: State,
         mut in_tail: bool,
     ) -> Path {
         let mut steps = Path::default();
+        let mut hold = None;
         let mut pos = 0;
         loop {
             let next = if in_tail {
@@ -365,8 +354,8 @@ impl Solver {
 
 /// [`Solver::best`] with a new, empty cache.
 #[must_use]
-pub fn best(board: Board<4>, hold: Option<Piece>, queue: Queue, state: State) -> Option<Best> {
-    Solver::default().best(board, hold, queue, state)
+pub fn best(board: Board<4>, queue: Queue, state: State) -> Option<Best> {
+    Solver::default().best(board, queue, state)
 }
 
 /// Counts of the hold piece and the queue from `pos`. `None` past 11 pieces or 7 of a kind,

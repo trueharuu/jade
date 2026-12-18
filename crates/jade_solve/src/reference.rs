@@ -17,7 +17,7 @@ use crate::takes;
 
 /// The best path that ends in a PC, or `None` if no path does. Ties keep the first path found.
 #[must_use]
-pub fn best(board: Board<4>, hold: Option<Piece>, queue: Queue, state: State) -> Option<Best> {
+pub fn best(board: Board<4>, queue: Queue, state: State) -> Option<Best> {
     let mut search = Search {
         queue,
         best: None,
@@ -25,7 +25,7 @@ pub fn best(board: Board<4>, hold: Option<Piece>, queue: Queue, state: State) ->
         pc_best: None,
         path: Vec::new(),
     };
-    search.run(board, hold, 0, state, 0, false);
+    search.run(board, None, 0, state, 0, false);
     search.best
 }
 
@@ -105,12 +105,7 @@ impl Search {
 /// The best path with a PC, else the best path without one. Any path with a placement counts,
 /// so a PC path scores its tail too. `None` if no piece can be placed.
 #[must_use]
-pub fn outcome(
-    board: Board<4>,
-    hold: Option<Piece>,
-    queue: Queue,
-    state: State,
-) -> Option<Outcome> {
+pub fn outcome(board: Board<4>, queue: Queue, state: State) -> Option<Outcome> {
     let mut search = Search {
         queue,
         best: None,
@@ -118,7 +113,7 @@ pub fn outcome(
         pc_best: None,
         path: Vec::new(),
     };
-    search.run(board, hold, 0, state, 0, false);
+    search.run(board, None, 0, state, 0, false);
     search
         .pc_best
         .map(Outcome::Pc)

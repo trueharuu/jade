@@ -50,12 +50,9 @@ fn first_pc(start: Board<4>, best: &Best) -> Vec<Placement> {
     out
 }
 
-fn counts(hold: Option<Piece>, queue: Queue) -> [u8; 7] {
+fn counts(queue: Queue) -> [u8; 7] {
     let mut counts = [0u8; 7];
-    for p in hold
-        .into_iter()
-        .chain((0..queue.len()).filter_map(|i| queue.get(i)))
-    {
+    for p in (0..queue.len()).filter_map(|i| queue.get(i)) {
         counts[p as usize] += 1;
     }
     counts
@@ -66,23 +63,21 @@ fn check(board: Board<4>, queues: &[Queue]) -> usize {
     let mut solver = memo::Solver::default();
     let mut pcs = 0;
     for &q in queues {
-        let Some(best) = solver.best(board, None, q, State::default()) else {
+        let Some(best) = solver.best(board, q, State::default()) else {
             continue;
         };
         pcs += 1;
         let path = first_pc(board, &best);
-        let found = tiling::tilings(board, counts(None, q))
-            .into_iter()
-            .any(|t| {
-                let mut placements = t.placements;
-                placements.sort_by_key(|p| p.cells);
-                // Rotations with equal cells are one placement in a tiling.
-                placements.len() == path.len()
-                    && placements
-                        .iter()
-                        .zip(&path)
-                        .all(|(a, b)| (a.piece, a.cells, a.skip) == (b.piece, b.cells, b.skip))
-            });
+        let found = tiling::tilings(board, counts(q)).into_iter().any(|t| {
+            let mut placements = t.placements;
+            placements.sort_by_key(|p| p.cells);
+            // Rotations with equal cells are one placement in a tiling.
+            placements.len() == path.len()
+                && placements
+                    .iter()
+                    .zip(&path)
+                    .all(|(a, b)| (a.piece, a.cells, a.skip) == (b.piece, b.cells, b.skip))
+        });
         assert!(found, "queue {q:?}: path {path:?} is not a listed tiling");
     }
     pcs

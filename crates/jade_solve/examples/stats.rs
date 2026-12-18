@@ -96,10 +96,10 @@ fn run(name: &str, board: u64, text: &str) {
     let queue = Queue::new(&parse(text)).expect("short queue");
     let board = Board::from_bits(board);
     let start = Instant::now();
-    let best = reference::best(board, None, queue, State::default());
+    let best = reference::best(board, queue, State::default());
     let time = start.elapsed();
     let memo_start = Instant::now();
-    let memo_score = memo::best(board, None, queue, State::default()).map_or(0, |b| b.score);
+    let memo_score = memo::best(board, queue, State::default()).map_or(0, |b| b.score);
     let memo_time = memo_start.elapsed();
     assert_eq!(memo_score, best.as_ref().map_or(0, |b| b.score));
     let mut s = Stats::default();
@@ -125,7 +125,7 @@ fn run(name: &str, board: u64, text: &str) {
 fn run_memo(name: &str, board: u64, text: &str) {
     let queue = Queue::new(&parse(text)).expect("short queue");
     let start = Instant::now();
-    let best = memo::best(Board::from_bits(board), None, queue, State::default());
+    let best = memo::best(Board::from_bits(board), queue, State::default());
     println!(
         "{name:8} {text:12} {:>9.3} s  score {:>5}  (memo)",
         start.elapsed().as_secs_f64(),

@@ -25,15 +25,13 @@ struct Cli {
 enum Command {
     /// The best path that ends in a PC, on a 4-line board with hold and T-spins.
     Score {
-        /// Pieces in order, from T I J L O S Z. For example `TIJLO`.
+        /// Pieces in order, from T I J L O S Z. For example `TIJLO`. Hold starts empty; put a
+        /// held piece first.
         #[arg(value_parser = parse_queue)]
         queue: Queue,
         /// Rows, top first, split by `/`. `#` is a filled cell, `_` an empty one. Missing top rows are empty.
         #[arg(short, long, value_parser = parse_board, default_value = "")]
         board: Board<4>,
-        /// The piece in hold at the start.
-        #[arg(long, value_parser = parse_piece)]
-        hold: Option<Piece>,
         /// Without a PC, return the best partial path. See `docs/partial.md`.
         #[arg(long)]
         partial: bool,
@@ -87,31 +85,22 @@ impl Search {
         self,
         solver: &mut memo::Solver,
         board: Board<4>,
-        hold: Option<Piece>,
         queue: Queue,
         partial: bool,
     ) -> Option<Outcome> {
         if partial {
             return match self {
-                Self::Reference => reference::outcome(board, hold, queue, State::default()),
-                Self::Memo => memo::Solver::default().outcome(board, hold, queue, State::default()),
-                Self::Warm => solver.outcome(board, hold, queue, State::default()),
+                Self::Reference => reference::outcome(board, queue, State::default()),
+                Self::Memo => memo::Solver::default().outcome(board, queue, State::default()),
+                Self::Warm => solver.outcome(board, queue, State::default()),
             };
         }
         let best = match self {
-            Self::Reference => reference::best(board, hold, queue, State::default()),
-            Self::Memo => memo::best(board, hold, queue, State::default()),
-            Self::Warm => solver.best(board, hold, queue, State::default()),
+            Self::Reference => reference::best(board, queue, State::default()),
+            Self::Memo => memo::best(board, queue, State::default()),
+            Self::Warm => solver.best(board, queue, State::default()),
         };
         best.map(Outcome::Pc)
-    }
-}
-
-fn parse_piece(text: &str) -> Result<Piece, String> {
-    let mut chars = text.chars();
-    match (chars.next(), chars.next()) {
-        (Some(c), None) => Piece::try_from(c).map_err(|c| format!("unknown piece `{c}`")),
-        _ => Err("give one piece".to_owned()),
     }
 }
 
@@ -149,12 +138,11 @@ fn main() {
         Command::Score {
             queue,
             board,
-            hold,
             search,
             partial,
         } => {
             let start = Instant::now();
-            let outcome = search.run(&mut memo::Solver::default(), board, hold, queue, partial);
+            let outcome = search.run(&mut memo::Solver::default(), board, queue, partial);
             let time = start.elapsed();
             let (best, kind) = match outcome {
                 Some(Outcome::Pc(best)) => (best, "PC"),
@@ -196,7 +184,7 @@ fn main() {
                 let start = Instant::now();
                 (pcs, partials) = (0, 0);
                 for &q in &queues {
-                    match search.run(&mut solver, board, None, q, partial) {
+                    match search.run(&mut solver, board, q, partial) {
                         Some(Outcome::Pc(_)) => pcs += 1,
                         Some(Outcome::Partial(_)) => partials += 1,
                         None => {}

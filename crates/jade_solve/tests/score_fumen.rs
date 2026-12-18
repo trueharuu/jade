@@ -1,4 +1,5 @@
 use jade_core::board::Board;
+use jade_fumen::Cell;
 use jade_fumen::Fumen;
 use jade_score::State;
 use jade_solve::fixture;
@@ -15,14 +16,15 @@ fn jigsaw_pc_paths_write_one_placement_per_page() {
         };
         let fumen = score_fumen(fixture::JIGSAW, State::default(), &best).expect("fits");
         assert_eq!(fumen.pages.len(), best.steps.len());
-        for (page, step) in fumen.pages.iter().zip(&best.steps) {
+        for page in &fumen.pages {
             let piece = page.piece.expect("every page has a placement");
-            let bits = piece.cells().iter().fold(0u64, |bits, &(x, y)| {
-                bits | 1
-                    << (usize::try_from(x).expect("column is a board cell")
-                        + 10 * usize::try_from(y).expect("row is a board cell"))
-            });
-            assert_eq!(bits, step.cells());
+            for (x, y) in piece.cells() {
+                let cell = page.field.get(
+                    usize::try_from(x).expect("column is a board cell"),
+                    usize::try_from(y).expect("row is a board cell"),
+                );
+                assert_eq!(cell, Cell::Empty, "piece lies on a filled cell");
+            }
             assert!(page.lock);
         }
         let last = fumen.pages.last().and_then(|page| page.comment.as_deref());

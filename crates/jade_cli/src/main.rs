@@ -7,6 +7,7 @@ use clap::Subcommand;
 use clap::ValueEnum;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
+use jade_fumen::Fumen;
 use jade_score::State;
 use jade_solve::Queue;
 use jade_solve::fixture;
@@ -27,13 +28,13 @@ enum Command {
     Score {
         /// Pieces in order, from T I J L O S Z. For example `TIJLO`. Hold starts empty; put a
         /// held piece first.
-        #[arg(value_parser = parse_queue)]
-        queue: Queue,
-        /// Rows, top first, split by `/`. `#` is a filled cell, `_` an empty one. Missing top rows are empty.
-        #[arg(short, long, value_parser = parse_board, default_value = "")]
-        board: Board<4>,
+        #[arg(short, long, value_parser = parse_queue)]
+        pattern: Queue,
+        /// A v115 fumen. Its first page's field is the board. Empty when absent.
+        #[arg(short, long, value_parser = parse_field)]
+        field: Option<Board<4>>,
         /// Without a PC, return the best partial path. See `docs/partial.md`.
-        #[arg(long)]
+        #[arg(short = 'P', long)]
         partial: bool,
         #[arg(long, value_enum, default_value_t = Search::Memo)]
         search: Search,
@@ -112,52 +113,35 @@ fn parse_queue(text: &str) -> Result<Queue, String> {
     Queue::new(&pieces).ok_or_else(|| format!("more than {} pieces", Queue::CAP))
 }
 
-fn parse_board(text: &str) -> Result<Board<4>, String> {
-    let rows: Vec<&str> = text.split('/').filter(|r| !r.is_empty()).collect();
-    if rows.len() > 4 {
-        return Err("more than 4 rows".to_owned());
-    }
-    let mut bits = 0u64;
-    for (row, line) in rows.iter().rev().enumerate() {
-        if line.chars().count() != 10 {
-            return Err(format!("row `{line}` is not 10 cells wide"));
-        }
-        for (col, c) in line.chars().enumerate() {
-            match c {
-                '#' => bits |= 1 << (row * 10 + col),
-                '_' => {}
-                other => return Err(format!("unknown cell `{other}`")),
-            }
-        }
-    }
-    Ok(Board::from_bits(bits))
+fn parse_field(text: &str) -> Result<Board<4>, String> {
+    let fumen: Fumen = text.parse().map_err(|e: jade_fumen::Error| e.to_string())?;
+    let page = fumen.pages.first().ok_or("fumen has no pages")?;
+    page.field
+        .board::<4>()
+        .map_err(|e: jade_fumen::Error| e.to_string())
 }
 
 fn main() {
     match Cli::parse().command {
         Command::Score {
-            queue,
-            board,
+            pattern: queue,
+            field,
             search,
             partial,
         } => {
-            let start = Instant::now();
+            let board = field.unwrap_or(Board::empty());
+            let i = Instant::now();
             let outcome = search.run(&mut memo::Solver::default(), board, queue, partial);
-            let time = start.elapsed();
-            let (best, kind) = match outcome {
-                Some(Outcome::Pc(best)) => (best, "PC"),
-                Some(Outcome::Partial(best)) => (best, "Partial, no PC"),
-                None => {
-                    println!("{}", if partial { "No placement." } else { "No PC." });
-                    println!("Time: {:.3} ms", time.as_secs_f64() * 1e3);
-                    return;
-                }
+            eprintln!("{:?}", i.elapsed());
+
+            let Some(Outcome::Pc(best) | Outcome::Partial(best)) = outcome else {
+                eprintln!("no solve");
+                return;
             };
+
             let fumen =
                 score_fumen(board, State::default(), &best).expect("solver paths fit the field");
             println!("{}", fumen.encode().expect("solver paths fit the field"));
-            println!("{kind}. Score: {}", best.score);
-            println!("Time: {:.3} ms", time.as_secs_f64() * 1e3);
         }
         Command::Bench {
             fixture,

@@ -21,18 +21,18 @@ fn queue(pieces: &[Piece]) -> Queue {
     Queue::new(pieces).expect("short queue")
 }
 
-/// Plays `best` again from the start and returns its score. Panics if a step is not a real
-/// placement, does not follow the hold rules, or the path does not end in a PC.
-fn replay(
+/// Plays `best` again from the start. Panics if a step is not a real placement, does not
+/// follow the hold rules, or the score differs. Returns (ends in a PC, has a PC).
+fn replay_any(
     mut board: Board<4>,
     mut hold: Option<Piece>,
     q: Queue,
     mut state: State,
     best: &Best,
-) -> u32 {
+) -> (bool, bool) {
     let mut pos = 0;
     let mut score = 0;
-    let mut pc = false;
+    let (mut pc, mut any_pc) = (false, false);
     for step in &best.steps {
         let take = takes(q, pos, hold)
             .into_iter()
@@ -54,12 +54,20 @@ fn replay(
         score += event.score();
         state = next;
         pc = is_pc;
+        any_pc |= is_pc;
         board = if is_pc { Board::empty() } else { after };
         (hold, pos) = (take.hold, take.next);
     }
-    assert!(pc, "path ends in a PC");
     assert_eq!(score, best.score);
-    score
+    (pc, any_pc)
+}
+
+/// [`replay_any`], and the path must end in a PC.
+fn replay(board: Board<4>, hold: Option<Piece>, q: Queue, state: State, best: &Best) {
+    assert!(
+        replay_any(board, hold, q, state, best).0,
+        "path ends in a PC"
+    );
 }
 
 fn solve(board: u64, hold: Option<Piece>, pieces: &[Piece]) -> Option<Best> {
@@ -259,4 +267,89 @@ fn pco_jlo_p4_sample() {
         let shared = warm.best(fixture::PCO, None, q, State::default());
         assert_eq!(best.map(|b| b.score), shared.as_ref().map(|b| b.score));
     }
+}
+
+/// Runs the partial reference and `Solver::outcome`. They must agree on the kind and the
+/// score, and the path must replay. A PC outcome scores at least the PC-only best.
+fn check_outcome(solver: &mut memo::Solver, b: Board<4>, hold: Option<Piece>, q: Queue) {
+    let want = reference::outcome(b, hold, q, State::default());
+    let got = solver.outcome(b, hold, q, State::default());
+    let kind = |o: &Option<memo::Outcome>| match o {
+        Some(memo::Outcome::Pc(x)) => Some((true, x.score)),
+        Some(memo::Outcome::Partial(x)) => Some((false, x.score)),
+        None => None,
+    };
+    assert_eq!(kind(&want), kind(&got), "{b:?} {hold:?} {q:?}");
+    match got {
+        Some(memo::Outcome::Pc(x)) => {
+            assert!(
+                replay_any(b, hold, q, State::default(), &x).1,
+                "path has a PC"
+            );
+            let pc_only = solver.best(b, hold, q, State::default());
+            assert!(pc_only.is_some_and(|p| p.score <= x.score));
+        }
+        Some(memo::Outcome::Partial(x)) => {
+            assert_ne!(x.steps.len(), 0);
+            assert!(
+                !replay_any(b, hold, q, State::default(), &x).1,
+                "path has no PC"
+            );
+        }
+        None => {}
+    }
+}
+
+#[test]
+fn partial_outcomes() {
+    let mut solver = memo::Solver::default();
+    let t = |s: &str| {
+        queue(
+            &s.chars()
+                .map(|c| Piece::try_from(c).expect("piece"))
+                .collect::<Vec<_>>(),
+        )
+    };
+    // No PC: an O cannot fill the I slot, and a T cannot either.
+    check_outcome(&mut solver, Board::from_bits(I_SLOT), None, t("O"));
+    check_outcome(&mut solver, Board::from_bits(I_SLOT), None, t("TO"));
+    // PC with a tail: a tetris PC, then pieces on the empty board.
+    check_outcome(&mut solver, Board::from_bits(I_SLOT), None, t("ITO"));
+    for q in fixture::t_p4().into_iter().step_by(40) {
+        check_outcome(&mut solver, fixture::JIGSAW, None, q);
+    }
+}
+
+#[test]
+fn partial_random_holes() {
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        usize::try_from(seed % n).expect("below n")
+    };
+    let mut solver = memo::Solver::default();
+    let mut partials = 0;
+    for _ in 0..300 {
+        let mut bits = FULL;
+        for _ in 0..2 + next(2) {
+            let cells = jade_core::piece::MASK[next(7)][next(4)] << next(40);
+            let cols = (0..40).filter(|b| cells >> b & 1 == 1).map(|b| b % 10);
+            let (lo, hi) = cols.fold((9, 0), |(lo, hi), c| (c.min(lo), c.max(hi)));
+            if cells & !FULL == 0 && cells & bits == cells && hi - lo < 4 {
+                bits &= !cells;
+            }
+        }
+        let pieces: Vec<_> = (0..2 + next(2)).map(|_| Piece::ALL[next(7)]).collect();
+        let hold = (next(2) == 0).then(|| Piece::ALL[next(7)]);
+        let b = Board::<4>::from_bits(bits).clearshift();
+        let q = queue(&pieces);
+        partials += usize::from(matches!(
+            solver.outcome(b, hold, q, State::default()),
+            Some(memo::Outcome::Partial(_))
+        ));
+        check_outcome(&mut solver, b, hold, q);
+    }
+    assert!(partials > 10, "{partials} of 300 are partial");
 }

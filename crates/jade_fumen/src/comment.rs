@@ -2,9 +2,43 @@
 
 use crate::Error;
 use crate::codec::Reader;
+use crate::codec::push;
 
 /// Printable ASCII, space to `~`, 95 characters. Digit 95 is not used.
 const BASE: u32 = 96;
+
+/// The longest escaped comment. Its length takes two base-64 digits.
+const MAX_LEN: usize = 4095;
+
+/// Appends a comment, escaping `%`. Fails on non-ASCII text or a comment past `MAX_LEN`.
+pub(crate) fn write(text: &str, out: &mut String) -> Result<(), Error> {
+    let mut raw = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '%' => raw.push_str("%25"),
+            ' '..='~' => raw.push(ch),
+            _ => return Err(Error::Unsupported("non-ASCII comment")),
+        }
+    }
+    if raw.len() > MAX_LEN {
+        return Err(Error::Unsupported("long comment"));
+    }
+    push(
+        out,
+        u32::try_from(raw.len()).expect("length is at most MAX_LEN"),
+        2,
+    );
+    for chunk in raw.as_bytes().chunks(4) {
+        let mut group = 0;
+        let mut scale = 1;
+        for &byte in chunk {
+            group += u32::from(byte - b' ') * scale;
+            scale *= BASE;
+        }
+        push(out, group, 5);
+    }
+    Ok(())
+}
 
 /// Reads a comment: its length in characters, then five digits per group of four characters.
 pub(crate) fn read(reader: &mut Reader) -> Result<String, Error> {

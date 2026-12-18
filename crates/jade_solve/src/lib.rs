@@ -1,6 +1,7 @@
 //! Best PC score search. See `docs/best-score.md`.
 
 pub mod fixture;
+pub mod fumen;
 pub mod memo;
 pub mod reference;
 pub mod tiling;

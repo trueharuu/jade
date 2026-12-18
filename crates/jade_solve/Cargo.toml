@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 jade_core = { path = "../jade_core" }
+jade_fumen = { path = "../jade_fumen" }
 jade_nav = { path = "../jade_nav" }
 jade_score = { path = "../jade_score" }
 

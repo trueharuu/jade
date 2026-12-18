@@ -7,10 +7,10 @@ use clap::Subcommand;
 use clap::ValueEnum;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
-use jade_nav::render;
 use jade_score::State;
 use jade_solve::Queue;
 use jade_solve::fixture;
+use jade_solve::fumen::score_fumen;
 use jade_solve::memo;
 use jade_solve::memo::Outcome;
 use jade_solve::reference;
@@ -153,20 +153,9 @@ fn main() {
                     return;
                 }
             };
-            let mut field = board;
-            for step in &best.steps {
-                println!("{:?} {:?}", step.piece, step.spin);
-                print!(
-                    "{}",
-                    render::placement(field, step.piece, step.rot.into(), step.pivot() as usize)
-                );
-                let after = Board::from_bits(field.bits() | step.cells()).clearshift();
-                field = if jade_score::clear(field, after).1 {
-                    Board::empty()
-                } else {
-                    after
-                };
-            }
+            let fumen =
+                score_fumen(board, State::default(), &best).expect("solver paths fit the field");
+            println!("{}", fumen.encode().expect("solver paths fit the field"));
             println!("{kind}. Score: {}", best.score);
             println!("Time: {:.3} ms", time.as_secs_f64() * 1e3);
         }

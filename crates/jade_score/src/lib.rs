@@ -1,5 +1,7 @@
 //! In-game score, the `jade_old` model. See `docs/scoring.md`.
 
+use std::fmt::Display;
+
 use jade_core::board::Board;
 use jade_core::spin::Spin;
 
@@ -64,6 +66,40 @@ impl State {
             },
             event,
         )
+    }
+}
+
+/// The `jade_old` label: `B2B TSD+2 PC`.
+impl Display for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.b2b {
+            f.write_str("B2B ")?;
+        }
+        let spin = match self.spin {
+            Spin::None => "",
+            Spin::Mini => "TSM",
+            Spin::Full => "TS",
+        };
+        let base = match (self.spin, self.lines) {
+            (_, 0) => "0",
+            (Spin::None, 1) => "1",
+            (Spin::None, 2) => "2",
+            (Spin::None, 3) => "3",
+            (Spin::None, _) => "Quad",
+            (_, 1) => "S",
+            (_, 2) => "D",
+            (_, 3) => "T",
+            (_, _) => "Q",
+        };
+        f.write_str(spin)?;
+        f.write_str(base)?;
+        if let Some(combo @ 1..) = self.combo {
+            write!(f, "+{combo}")?;
+        }
+        if self.pc {
+            f.write_str(" PC")?;
+        }
+        Ok(())
     }
 }
 

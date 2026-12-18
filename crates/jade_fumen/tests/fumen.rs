@@ -256,3 +256,49 @@ fn tetris_fumen_operations() {
         (Piece::O, 0, 0, 0)
     );
 }
+
+#[test]
+fn comment_round_trip() {
+    let text = "TSD+2 PC 50% of %, 1 to ~ and a 5-character tail";
+    let fumen = Fumen {
+        pages: vec![
+            Page {
+                field: Field::from_board(Board::<4>::from_bits(0b1)),
+                piece: Some(Mino {
+                    piece: Piece::T,
+                    rot: 0,
+                    col: 4,
+                    row: 1,
+                }),
+                lock: true,
+                comment: Some(text.to_string()),
+                ..Page::default()
+            },
+            Page {
+                comment: Some(String::new()),
+                ..Page::default()
+            },
+        ],
+    };
+    let encoded = fumen.encode().expect("fits");
+    assert_eq!(decode(&encoded), fumen);
+}
+
+#[test]
+fn comment_rejects_non_ascii_and_long_text() {
+    let page = |comment: String| Fumen {
+        pages: vec![Page {
+            comment: Some(comment),
+            ..Page::default()
+        }],
+    };
+    assert_eq!(
+        page("é".to_string()).encode(),
+        Err(Error::Unsupported("non-ASCII comment"))
+    );
+    assert_eq!(
+        page("a".repeat(4096)).encode(),
+        Err(Error::Unsupported("long comment"))
+    );
+    assert!(page("a".repeat(4095)).encode().is_ok());
+}

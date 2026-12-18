@@ -1,7 +1,7 @@
 //! Fumen v115 reading and writing. See `docs/fumen.md`.
 //!
 //! Scope: 4- and 6-line fields with an empty garbage row. Raise, v110 and non-ASCII comments
-//! are errors. Comments are read but never written.
+//! are errors.
 
 mod codec;
 mod comment;
@@ -35,7 +35,7 @@ pub struct Page {
     /// Whether the piece locks, which changes the field for the next page.
     pub lock: bool,
     pub mirror: bool,
-    /// The comment of this page, when the page sets one. Only read; not written.
+    /// The comment of this page. Only ASCII text is supported.
     pub comment: Option<String>,
 }
 
@@ -195,7 +195,7 @@ impl Page {
 }
 
 impl Fumen {
-    /// Writes the fumen. Comments are not written.
+    /// Writes the fumen.
     ///
     /// # Errors
     ///
@@ -293,7 +293,7 @@ fn picture_row(kept: u32, y: i8) -> Result<i8, Error> {
     i8::try_from(row).map_err(|_| Error::OutOfField)
 }
 
-/// Writes the action value of a page, with no comment.
+/// Writes the action value of a page, then its comment.
 fn write_action(page: &Page, out: &mut String) -> Result<(), Error> {
     let (piece, rot, location) = match page.piece {
         None => (0, 0, 0),
@@ -303,10 +303,15 @@ fn write_action(page: &Page, out: &mut String) -> Result<(), Error> {
             mino.location_index()?,
         ),
     };
-    // Flag bits, low to high: raise, mirror, comment, notlock. Jade never sets raise or comment.
-    let flags = (u32::from(!page.lock) << 4) | (u32::from(page.mirror) << 1);
+    // Flag bits, low to high: raise, mirror, comment, notlock. Jade never sets raise.
+    let comment = page.comment.is_some();
+    let flags =
+        (u32::from(!page.lock) << 4) | (u32::from(comment) << 3) | (u32::from(page.mirror) << 1);
     let value = ((flags * 240 + location) * 4 + u32::from(rot)) * 8 + piece;
     push(out, value, 3);
+    if let Some(text) = &page.comment {
+        comment::write(text, out)?;
+    }
     Ok(())
 }
 

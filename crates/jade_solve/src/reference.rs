@@ -8,6 +8,7 @@ use jade_nav::movegen;
 use jade_score::State;
 
 use crate::Best;
+use crate::Path;
 use crate::Queue;
 use crate::Step;
 use crate::memo::Outcome;
@@ -76,7 +77,7 @@ impl Search {
                             if slot.as_ref().is_none_or(|b| acc > b.score) {
                                 *slot = Some(Best {
                                     score: acc,
-                                    steps: self.path.clone(),
+                                    steps: Path::from(&self.path[..]),
                                 });
                             }
                         }
@@ -84,7 +85,7 @@ impl Search {
                             if self.best.as_ref().is_none_or(|b| acc > b.score) {
                                 self.best = Some(Best {
                                     score: acc,
-                                    steps: self.path.clone(),
+                                    steps: Path::from(&self.path[..]),
                                 });
                             }
                             self.run(Board::empty(), take.hold, take.next, next, acc, true);

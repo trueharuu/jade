@@ -12,6 +12,7 @@ use jade_nav::movegen;
 use jade_score::State;
 
 use crate::Best;
+use crate::Path;
 use crate::Queue;
 use crate::Step;
 use crate::Take;
@@ -160,8 +161,8 @@ impl Solver {
         mut hold: Option<Piece>,
         mut state: State,
         mut in_tail: bool,
-    ) -> Vec<Step> {
-        let mut steps = Vec::new();
+    ) -> Path {
+        let mut steps = Path::default();
         let mut pos = 0;
         loop {
             let next = if in_tail {

@@ -123,8 +123,87 @@ const fn pivot_shift(piece: Piece, rot: usize) -> u32 {
 }
 
 /// The best path and its score.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Best {
     pub score: u32,
-    pub steps: Vec<Step>,
+    pub steps: Path,
+}
+
+/// The steps of a path, without allocation. A path places at most every queue piece and the
+/// hold piece. Chained PCs and partial paths can use all of them.
+#[derive(Clone, Copy)]
+pub struct Path {
+    len: u8,
+    steps: [Step; Self::CAP],
+}
+
+impl Path {
+    pub const CAP: usize = Queue::CAP + 1;
+
+    const EMPTY: Self = Self {
+        len: 0,
+        steps: [Step {
+            piece: Piece::I,
+            rot: 0,
+            origin: 0,
+            spin: Spin::None,
+        }; Self::CAP],
+    };
+
+    /// # Panics
+    ///
+    /// If the path holds `CAP` steps.
+    pub fn push(&mut self, step: Step) {
+        self.steps[usize::from(self.len)] = step;
+        self.len += 1;
+    }
+}
+
+impl Default for Path {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+impl From<&[Step]> for Path {
+    /// # Panics
+    ///
+    /// If `steps` has more than `CAP` steps.
+    fn from(steps: &[Step]) -> Self {
+        let mut path = Self::EMPTY;
+        path.steps[..steps.len()].copy_from_slice(steps);
+        path.len = u8::try_from(steps.len()).expect("at most `CAP` steps");
+        path
+    }
+}
+
+impl std::ops::Deref for Path {
+    type Target = [Step];
+
+    fn deref(&self) -> &[Step] {
+        &self.steps[..usize::from(self.len)]
+    }
+}
+
+impl<'a> IntoIterator for &'a Path {
+    type Item = &'a Step;
+    type IntoIter = std::slice::Iter<'a, Step>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl PartialEq for Path {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for Path {}
+
+impl std::fmt::Debug for Path {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
 }

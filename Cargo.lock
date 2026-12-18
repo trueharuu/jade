@@ -573,6 +573,13 @@ name = "jade_core"
 version = "0.1.0"
 
 [[package]]
+name = "jade_fumen"
+version = "0.1.0"
+dependencies = [
+ "jade_core",
+]
+
+[[package]]
 name = "jade_gpu"
 version = "0.1.0"
 dependencies = [

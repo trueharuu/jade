@@ -1,5 +1,4 @@
 use jade_core::board::Board;
-use jade_core::piece::Piece;
 use jade_score::State;
 use jade_solve::Best;
 use jade_solve::Queue;

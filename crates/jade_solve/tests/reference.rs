@@ -170,11 +170,11 @@ fn mini_then_pc() {
 #[test]
 fn chained_pc() {
     // Tetris PC 3800. Then five O fill two rows: double 300, PC 3000. The O placements with
-    // no clear end the combo, and a double is not a difficult clear, so no bonus. O starts in
-    // hold, so the hold choice does not double the search at each step.
+    // no clear end the combo, and a double is not a difficult clear, so no bonus. The fifth O
+    // is needed for the second PC, so the queue has six pieces.
     let mut pieces = vec![Piece::I];
-    pieces.extend([Piece::O; 4]);
-    let best = solve(I_SLOT, Some(Piece::O), &pieces).expect("two PCs");
+    pieces.extend([Piece::O; 5]);
+    let best = solve(I_SLOT, &pieces).expect("two PCs");
     assert_eq!(best.score, 7100);
     assert_eq!(best.steps.len(), 6);
 }
@@ -186,7 +186,7 @@ fn jigsaw_t_p4() {
     let mut warm = memo::Solver::default();
     let mut pcs = 0;
     for &q in &queues {
-        let best = check(fixture::JIGSAW, None, q);
+        let best = check(fixture::JIGSAW, q);
         let shared = warm.best(fixture::JIGSAW, q, State::default());
         assert_eq!(best.map(|b| b.score), shared.as_ref().map(|b| b.score));
         if let Some(shared) = &shared {
@@ -249,7 +249,7 @@ fn pco_jlo_p4_sample() {
     // Search A takes about 0.1 s per queue here, so check every 252nd: 20 queues.
     let mut warm = memo::Solver::default();
     for &q in queues.iter().step_by(252) {
-        let best = check(fixture::PCO, None, q);
+        let best = check(fixture::PCO, q);
         let shared = warm.best(fixture::PCO, q, State::default());
         assert_eq!(best.map(|b| b.score), shared.as_ref().map(|b| b.score));
     }

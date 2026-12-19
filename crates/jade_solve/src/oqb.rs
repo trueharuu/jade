@@ -264,3 +264,65 @@ fn write_node(node: &Node, out: &mut String) {
     }
     out.push('}');
 }
+
+/// One leaf of the search: the board, state and queue that `leaf` solves.
+pub struct LeafInput {
+    pub board: Board<4>,
+    pub state: State,
+    pub queue: Vec<Piece>,
+}
+
+/// Every leaf under `field`, `known` and `bag`, for every move. Used to test and time leaf
+/// solvers. It visits the discarded moves too, unlike `build`.
+///
+/// # Panics
+///
+/// Panics if `known` is empty and the field has fewer than `TOTAL` pieces.
+#[must_use]
+pub fn leaf_inputs(field: Board<4>, known: &[Piece], bag: Bag) -> Vec<LeafInput> {
+    let start = Position {
+        board: field,
+        filler: 0,
+        state: State::default(),
+        score: 0,
+    };
+    let mut out = Vec::new();
+    collect_leaves(&mut Solver::default(), start, known, bag, &mut out);
+    out
+}
+
+fn collect_leaves(
+    solver: &mut Solver,
+    at: Position,
+    queue: &[Piece],
+    bag: Bag,
+    out: &mut Vec<LeafInput>,
+) {
+    let placed = at.board.bits().count_ones() as usize / 4;
+    if queue.len() + placed >= TOTAL {
+        out.push(LeafInput {
+            board: at.board,
+            state: at.state,
+            queue: queue.to_vec(),
+        });
+        return;
+    }
+    let (&front, rest) = queue
+        .split_first()
+        .expect("a node below the total holds a queue piece");
+    for mv in solver.moves(at.board, front).to_vec() {
+        let (state, event) = at.state.apply(mv.step.spin, mv.lines, mv.pc);
+        let board = if mv.pc { Board::empty() } else { mv.after };
+        let next = Position {
+            board,
+            filler: u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows"),
+            state,
+            score: at.score + event.score(),
+        };
+        for revealed in bag.pieces() {
+            let mut next_queue = rest.to_vec();
+            next_queue.push(revealed);
+            collect_leaves(solver, next, &next_queue, bag.draw(revealed), out);
+        }
+    }
+}

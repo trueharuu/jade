@@ -585,7 +585,9 @@ name = "jade_gpu"
 version = "0.1.0"
 dependencies = [
  "jade_core",
+ "jade_fumen",
  "jade_nav",
+ "jade_solve",
  "pollster",
  "wgpu",
 ]

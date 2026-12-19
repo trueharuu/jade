@@ -10,6 +10,8 @@ wgpu = "31.0.1"
 
 [dev-dependencies]
 jade_nav = { path = "../jade_nav" }
+jade_solve = { path = "../jade_solve" }
+jade_fumen = { path = "../jade_fumen" }
 
 [lints]
 workspace = true

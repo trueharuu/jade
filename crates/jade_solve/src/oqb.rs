@@ -47,7 +47,7 @@ impl Bag {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
-    /// The best PC path from the node. `fumen` has one page per placement.
+    /// The best PC path from the node. `fumen` is the unglued board. Its comment lists the labels.
     Pc { best: Best, fumen: String },
     /// No PC path from the node. Its value is 0.
     Terminal,
@@ -179,7 +179,15 @@ fn leaf(
             kind: Kind::Terminal,
         });
     };
-    let fumen = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?.encode()?;
+    let glued = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?;
+    let labels: Vec<String> = glued
+        .pages
+        .iter()
+        .filter_map(|p| p.comment.clone())
+        .collect();
+    let mut one = glued.unglue()?;
+    one.pages[0].comment = Some(labels.join(","));
+    let fumen = one.encode()?;
     Ok(Node {
         piece,
         value: f64::from(at.score + best.score),

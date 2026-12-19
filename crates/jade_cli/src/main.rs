@@ -189,6 +189,7 @@ fn main() {
                 eprintln!("the known queue needs at least one piece");
                 return;
             }
+            let i = Instant::now();
             let tree = match oqb::build(&mut memo::Solver::default(), board, &pieces, bag) {
                 Ok(tree) => tree,
                 Err(e) => {
@@ -196,6 +197,7 @@ fn main() {
                     return;
                 }
             };
+            eprintln!("{:?}", i.elapsed());
             let json = oqb::json(&tree);
             match out {
                 Some(path) => {

@@ -376,7 +376,18 @@
       height: calc(var(--c) * .72);
     }
 
+    .seq {
+      display: none;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 2px 6px;
+      max-width: calc(var(--c) * 18);
+      font-size: 9px;
+    }
 
+    .sv:not(.open) .seq {
+      display: flex;
+    }
 
     figcaption {
       font-size: 10px;
@@ -509,15 +520,14 @@
         }
       }
       try {
-        const pages = decode(n.fumen);
-        const fs = pages.map(filled);
-        const rows = Math.max(MIN_ROWS, ...fs.map(height));
-        const steps = pages.map((p, i) => {
-          const e = p.comment;
-          return `<figure>${boardHTML(fs[i], rows)}<figcaption class="${evClass(e)}">${e}</figcaption></figure>`;
-        }).join('');
-        return `${rv}<div class="row"><div class="steps">${steps}</div></div>` +
-          `<div class="sc"><b>${fmt(n.score)}</b><small>score</small></div>`;
+        const page = decode(n.fumen)[0];
+        const board = filled(page);
+        const rows = Math.max(MIN_ROWS, height(board));
+        const labels = page.comment ? page.comment.split(',') : [];
+        const seq = labels.filter(e => e !== '0').map(e => `<span class="${evClass(e)}">${e}</span>`).join('');
+        const seqHTML = seq ? `<div class="seq">${seq}</div>` : '';
+        return `${rv}<div class="row"><figure class="unglued">${boardHTML(board, rows)}</figure></div>` +
+          `${seqHTML}<div class="sc"><b>${fmt(n.score)}</b><small>score</small></div>`;
       } catch (err) {
         return `${rv}<div class="err">Cannot decode fumen</div>`;
       }
@@ -527,7 +537,7 @@
       const el = document.createElement('div');
       el.className = 'n';
       const card = document.createElement('div');
-      card.className = 'card ' + ['br', 'sv', 'cap'][n.t] + (n.t === 1 ? ' open' : '');
+      card.className = 'card ' + ['br', 'sv', 'cap'][n.t];
       card.innerHTML = cardHTML(n);
       card._n = n;
       n.card = card;

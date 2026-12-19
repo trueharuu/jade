@@ -8,6 +8,7 @@ jade_core = { path = "../jade_core" }
 jade_fumen = { path = "../jade_fumen" }
 jade_nav = { path = "../jade_nav" }
 jade_score = { path = "../jade_score" }
+rayon = "1.12.0"
 
 [lints]
 workspace = true

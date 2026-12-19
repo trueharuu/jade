@@ -8,6 +8,7 @@ use jade_core::board::Board;
 use jade_core::piece::Piece;
 use jade_fumen::Error;
 use jade_score::State;
+use rayon::prelude::*;
 
 use crate::Best;
 use crate::Queue;
@@ -81,19 +82,37 @@ struct Position {
 /// # Errors
 ///
 /// Fails if a fumen page cannot hold a path. A solver path never does.
-pub fn build(
-    solver: &mut Solver,
-    field: Board<4>,
-    known: &[Piece],
-    bag: Bag,
-) -> Result<Node, Error> {
+///
+/// # Panics
+///
+/// Panics if `known` is empty and the field has fewer than `TOTAL` pieces. The CLI checks this.
+pub fn build(field: Board<4>, known: &[Piece], bag: Bag) -> Result<Node, Error> {
     let start = Position {
         board: field,
         filler: 0,
         state: State::default(),
         score: 0,
     };
-    expand(solver, start, known, bag, None)
+    let placed = field.bits().count_ones() as usize / 4;
+    if known.len() + placed >= TOTAL {
+        return leaf(&mut Solver::default(), start, known, None);
+    }
+    let (&front, rest) = known
+        .split_first()
+        .expect("a node below the total holds a queue piece");
+    let moves = Solver::default().moves(field, front).to_vec();
+    // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
+    let nodes = moves
+        .into_par_iter()
+        .map_init(Solver::default, |solver, mv| {
+            branch(solver, start, mv, rest, bag, None)
+        })
+        .collect::<Result<Vec<Node>, Error>>()?;
+    let mut best = None;
+    for node in nodes {
+        keep(&mut best, node);
+    }
+    Ok(best.unwrap_or_else(|| terminal(None)))
 }
 
 fn expand(
@@ -114,15 +133,24 @@ fn expand(
     let mut best: Option<Node> = None;
     for mv in moves {
         let node = branch(solver, at, mv, rest, bag, piece)?;
-        if best.as_ref().is_none_or(|b| node.value > b.value) {
-            best = Some(node);
-        }
+        keep(&mut best, node);
     }
-    Ok(best.unwrap_or(Node {
+    Ok(best.unwrap_or_else(|| terminal(piece)))
+}
+
+/// Keeps `node` if it beats `best`. A tie keeps the earlier node.
+fn keep(best: &mut Option<Node>, node: Node) {
+    if best.as_ref().is_none_or(|b| node.value > b.value) {
+        *best = Some(node);
+    }
+}
+
+fn terminal(piece: Option<Piece>) -> Node {
+    Node {
         piece,
         value: 0.0,
         kind: Kind::Terminal,
-    }))
+    }
 }
 
 /// The node after `mv` is the front piece. Its children reveal each bag piece.

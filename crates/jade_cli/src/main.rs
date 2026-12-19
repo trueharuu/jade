@@ -190,7 +190,7 @@ fn main() {
                 return;
             }
             let i = Instant::now();
-            let tree = match oqb::build(&mut memo::Solver::default(), board, &pieces, bag) {
+            let tree = match oqb::build(board, &pieces, bag) {
                 Ok(tree) => tree,
                 Err(e) => {
                     eprintln!("cannot build the tree: {e}");

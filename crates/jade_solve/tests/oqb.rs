@@ -1,6 +1,5 @@
 use jade_core::piece::Piece;
 use jade_fumen::Fumen;
-use jade_solve::memo::Solver;
 use jade_solve::oqb::Bag;
 use jade_solve::oqb::Kind;
 use jade_solve::oqb::build;
@@ -28,7 +27,6 @@ fn one_reveal_then_leaves() {
         Piece::S,
     ];
     let tree = build(
-        &mut Solver::default(),
         field(SETUP_3),
         &known,
         Bag::new(&[Piece::T, Piece::J, Piece::L, Piece::Z]),
@@ -63,7 +61,6 @@ fn full_total_is_a_leaf() {
         Piece::O,
     ];
     let tree = build(
-        &mut Solver::default(),
         field("v115@BhB8IeB8IeB8GeB8MeAgH"),
         &known,
         Bag::new(&[Piece::L]),

@@ -1,6 +1,6 @@
-//! Fumen v115 reading and writing. See `docs/fumen.md`.
+//! Fumen v115 reading and writing.
 //!
-//! Scope: 4- and 6-line fields with an empty garbage row. Raise, v110 and non-ASCII comments
+//! Scope: 4- and 6-line fields with an empty garbage row. v110 and non-ASCII comments
 //! are errors.
 
 mod codec;
@@ -34,6 +34,8 @@ pub struct Page {
     pub piece: Option<Mino>,
     /// Whether the piece locks, which changes the field for the next page.
     pub lock: bool,
+    /// Whether the field rises one row after the lock.
+    pub raise: bool,
     pub mirror: bool,
     /// The comment of this page. Only ASCII text is supported.
     pub comment: Option<String>,
@@ -126,14 +128,11 @@ fn read_action(reader: &mut Reader, value: u32, field: Field) -> Result<Page, Er
     let rot_code = value / 8 % 4;
     let location = value / 32 % 240;
     let flags = value / (32 * 240);
-    let raise = flags & 1;
+    let raise = flags & 1 == 1;
     let mirror = flags >> 1 & 1 == 1;
     let has_comment = flags >> 3 & 1 == 1;
     let lock = flags >> 4 & 1 == 0;
 
-    if raise == 1 {
-        return Err(Error::Unsupported("raise"));
-    }
     let piece = match piece_code {
         0 => None,
         1..=7 => {
@@ -157,6 +156,7 @@ fn read_action(reader: &mut Reader, value: u32, field: Field) -> Result<Page, Er
         field,
         piece,
         lock,
+        raise,
         mirror,
         comment,
     })
@@ -187,6 +187,9 @@ impl Page {
             field.put(mino.cells(), mino.colour())?;
         }
         field.clear_rows();
+        if self.raise {
+            field.rise();
+        }
         if self.mirror {
             field.mirror();
         }
@@ -303,10 +306,12 @@ fn write_action(page: &Page, out: &mut String) -> Result<(), Error> {
             mino.location_index()?,
         ),
     };
-    // Flag bits, low to high: raise, mirror, comment, notlock. Jade never sets raise.
+    // Flag bits, low to high: raise, mirror, comment, notlock.
     let comment = page.comment.is_some();
-    let flags =
-        (u32::from(!page.lock) << 4) | (u32::from(comment) << 3) | (u32::from(page.mirror) << 1);
+    let flags = (u32::from(!page.lock) << 4)
+        | (u32::from(comment) << 3)
+        | (u32::from(page.mirror) << 1)
+        | u32::from(page.raise);
     let value = ((flags * 240 + location) * 4 + u32::from(rot)) * 8 + piece;
     push(out, value, 3);
     if let Some(text) = &page.comment {

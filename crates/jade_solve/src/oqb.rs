@@ -1,0 +1,230 @@
+//! The OQB tree. A leaf has `TOTAL` pieces between the setup and the queue.
+//! See `docs/oqb-tree.md`.
+
+use std::fmt::Write;
+use std::iter::once;
+
+use jade_core::board::Board;
+use jade_core::piece::Piece;
+use jade_fumen::Error;
+use jade_score::State;
+
+use crate::Best;
+use crate::Queue;
+use crate::fumen::path_fumen;
+use crate::memo::Child;
+use crate::memo::Solver;
+
+/// Pieces from the setup and the queue at a leaf. Matches the `CAP` of `jade_old`.
+const TOTAL: usize = 11;
+
+/// The pieces the next reveal can be. Drawing the last piece refills the bag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bag(u8);
+
+impl Bag {
+    pub const FULL: Self = Self(0x7f);
+
+    /// Builds a bag from `pieces`. The bag must hold at least one piece.
+    #[must_use]
+    pub fn new(pieces: &[Piece]) -> Self {
+        Self(pieces.iter().fold(0, |bits, &p| bits | 1 << p as u8))
+    }
+
+    /// The bag after `piece` is revealed.
+    #[must_use]
+    pub fn draw(self, piece: Piece) -> Self {
+        let rest = Self(self.0 & !(1 << piece as u8));
+        if rest.0 == 0 { Self::FULL } else { rest }
+    }
+
+    fn pieces(self) -> impl Iterator<Item = Piece> {
+        Piece::ALL
+            .into_iter()
+            .filter(move |&p| self.0 >> p as u8 & 1 == 1)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    /// The best PC path from the node. `fumen` has one page per placement.
+    Pc { best: Best, fumen: String },
+    /// No PC path from the node. Its value is 0.
+    Terminal,
+    /// The best move for the front queue piece. `fumen` has one page for that move. Each child
+    /// is one bag piece, revealed after the move.
+    Branch { fumen: String, children: Vec<Node> },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    /// The reveal that reached this node. `None` at the root.
+    pub piece: Option<Piece>,
+    /// Expected total score from the root. A terminal node scores 0.
+    pub value: f64,
+    pub kind: Kind,
+}
+
+/// A node before its queue is read: the board, its filler rows, the score state and the score
+/// so far.
+#[derive(Debug, Clone, Copy)]
+struct Position {
+    board: Board<4>,
+    filler: u8,
+    state: State,
+    score: u32,
+}
+
+/// Builds the tree for `field`, the known pieces and the first reveal bag. `known` must hold at
+/// least one piece.
+///
+/// # Errors
+///
+/// Fails if a fumen page cannot hold a path. A solver path never does.
+pub fn build(
+    solver: &mut Solver,
+    field: Board<4>,
+    known: &[Piece],
+    bag: Bag,
+) -> Result<Node, Error> {
+    let start = Position {
+        board: field,
+        filler: 0,
+        state: State::default(),
+        score: 0,
+    };
+    expand(solver, start, known, bag, None)
+}
+
+fn expand(
+    solver: &mut Solver,
+    at: Position,
+    queue: &[Piece],
+    bag: Bag,
+    piece: Option<Piece>,
+) -> Result<Node, Error> {
+    let placed = at.board.bits().count_ones() as usize / 4;
+    if queue.len() + placed >= TOTAL {
+        return leaf(solver, at, queue, piece);
+    }
+    let (&front, rest) = queue
+        .split_first()
+        .expect("a node below the total holds a queue piece");
+    let moves = solver.moves(at.board, front).to_vec();
+    let mut best: Option<Node> = None;
+    for mv in moves {
+        let node = branch(solver, at, mv, rest, bag, piece)?;
+        if best.as_ref().is_none_or(|b| node.value > b.value) {
+            best = Some(node);
+        }
+    }
+    Ok(best.unwrap_or(Node {
+        piece,
+        value: 0.0,
+        kind: Kind::Terminal,
+    }))
+}
+
+/// The node after `mv` is the front piece. Its children reveal each bag piece.
+fn branch(
+    solver: &mut Solver,
+    at: Position,
+    mv: Child,
+    rest: &[Piece],
+    bag: Bag,
+    piece: Option<Piece>,
+) -> Result<Node, Error> {
+    let (state, event) = at.state.apply(mv.step.spin, mv.lines, mv.pc);
+    let board = if mv.pc { Board::empty() } else { mv.after };
+    let next = Position {
+        board,
+        filler: u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows"),
+        state,
+        score: at.score + event.score(),
+    };
+    let fumen = path_fumen(at.board, at.filler, at.state, once(mv.step))?.encode()?;
+    let mut queue = rest.to_vec();
+    let mut children = Vec::new();
+    for revealed in bag.pieces() {
+        queue.push(revealed);
+        children.push(expand(
+            solver,
+            next,
+            &queue,
+            bag.draw(revealed),
+            Some(revealed),
+        )?);
+        queue.pop();
+    }
+    let total: f64 = children.iter().map(|child| child.value).sum();
+    let count = f64::from(u8::try_from(children.len()).expect("a bag has at most 7 pieces"));
+    Ok(Node {
+        piece,
+        value: total / count,
+        kind: Kind::Branch { fumen, children },
+    })
+}
+
+fn leaf(
+    solver: &mut Solver,
+    at: Position,
+    queue: &[Piece],
+    piece: Option<Piece>,
+) -> Result<Node, Error> {
+    let queue = Queue::new(queue).expect("a leaf queue holds at most TOTAL pieces");
+    let Some(best) = solver.best(at.board, queue, at.state) else {
+        return Ok(Node {
+            piece,
+            value: 0.0,
+            kind: Kind::Terminal,
+        });
+    };
+    let fumen = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?.encode()?;
+    Ok(Node {
+        piece,
+        value: f64::from(at.score + best.score),
+        kind: Kind::Pc { best, fumen },
+    })
+}
+
+/// Writes the tree as JSON. Each node has `piece`, `value` and `kind`. A `pc` node has its
+/// `score` and a `fumen` of its path. A `branch` node has its `move` and `children`.
+#[must_use]
+pub fn json(node: &Node) -> String {
+    let mut out = String::new();
+    write_node(node, &mut out);
+    out
+}
+
+fn write_node(node: &Node, out: &mut String) {
+    out.push('{');
+    match node.piece {
+        Some(piece) => write!(out, "\"piece\":\"{piece:?}\"").expect("writing to a String"),
+        None => out.push_str("\"piece\":null"),
+    }
+    write!(out, ",\"value\":{}", node.value).expect("writing to a String");
+    match &node.kind {
+        Kind::Pc { best, fumen } => write!(
+            out,
+            ",\"kind\":\"pc\",\"score\":{},\"fumen\":\"{fumen}\"",
+            best.score
+        )
+        .expect("writing to a String"),
+        Kind::Terminal => out.push_str(",\"kind\":\"terminal\""),
+        Kind::Branch { fumen, children } => {
+            write!(
+                out,
+                ",\"kind\":\"branch\",\"move\":\"{fumen}\",\"children\":["
+            )
+            .expect("writing to a String");
+            for (i, child) in children.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_node(child, out);
+            }
+            out.push(']');
+        }
+    }
+    out.push('}');
+}

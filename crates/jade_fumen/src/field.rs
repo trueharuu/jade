@@ -196,6 +196,12 @@ impl Field {
             .all(|&c| c != Cell::Empty)
     }
 
+    /// Raises the field one row. The garbage row becomes the floor and is then emptied.
+    pub fn rise(&mut self) {
+        self.cells.copy_within(10..CELLS, 0);
+        self.cells[CELLS - 10..].fill(Cell::Empty);
+    }
+
     /// Removes full rows. Rows above move down, and empty rows enter at the top.
     pub fn clear_rows(&mut self) {
         let mut y = 0;

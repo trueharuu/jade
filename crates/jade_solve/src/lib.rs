@@ -3,6 +3,7 @@
 pub mod fixture;
 pub mod fumen;
 pub mod memo;
+pub mod oqb;
 pub mod reference;
 pub mod tiling;
 

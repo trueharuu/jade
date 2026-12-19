@@ -1,5 +1,6 @@
 //! The `jade` command line.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use clap::Parser;
@@ -14,6 +15,8 @@ use jade_solve::fixture;
 use jade_solve::fumen::score_fumen;
 use jade_solve::memo;
 use jade_solve::memo::Outcome;
+use jade_solve::oqb::Bag;
+use jade_solve::oqb::{self};
 use jade_solve::reference;
 
 #[derive(Parser)]
@@ -38,6 +41,21 @@ enum Command {
         partial: bool,
         #[arg(long, value_enum, default_value_t = Search::Memo)]
         search: Search,
+    },
+    /// The OQB tree: reveals until the known pieces can PC. See `docs/oqb-tree.md`.
+    Oqb {
+        /// Known pieces in order, as for `score`.
+        #[arg(short = 'p', long = "pattern", value_parser = parse_queue)]
+        known: Queue,
+        /// A v115 fumen. Its first page's field is the board. Empty when absent.
+        #[arg(short, long, value_parser = parse_field)]
+        field: Option<Board<4>>,
+        /// Pieces the next reveal can be. A bag refills to all seven when empty.
+        #[arg(short, long, value_parser = parse_bag, default_value = "TIJLOSZ")]
+        bag: Bag,
+        /// Writes the JSON to this file. Without it, the JSON goes to stdout.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
     /// Mean time per best-score call over every queue of a fixture.
     Bench {
@@ -106,11 +124,27 @@ impl Search {
 }
 
 fn parse_queue(text: &str) -> Result<Queue, String> {
+    let pieces = parse_pieces(text)?;
+    Queue::new(&pieces).ok_or_else(|| format!("more than {} pieces", Queue::CAP))
+}
+
+fn parse_pieces(text: &str) -> Result<Vec<Piece>, String> {
     let pieces = text
         .chars()
         .map(|c| Piece::try_from(c).map_err(|c| format!("unknown piece `{c}`")))
         .collect::<Result<Vec<_>, _>>()?;
-    Queue::new(&pieces).ok_or_else(|| format!("more than {} pieces", Queue::CAP))
+    if pieces.len() > Queue::CAP {
+        return Err(format!("more than {} pieces", Queue::CAP));
+    }
+    Ok(pieces)
+}
+
+fn parse_bag(text: &str) -> Result<Bag, String> {
+    let pieces = parse_pieces(text)?;
+    if pieces.is_empty() {
+        return Err("the bag is empty".to_owned());
+    }
+    Ok(Bag::new(&pieces))
 }
 
 fn parse_field(text: &str) -> Result<Board<4>, String> {
@@ -142,6 +176,35 @@ fn main() {
             let fumen =
                 score_fumen(board, State::default(), &best).expect("solver paths fit the field");
             println!("{}", fumen.encode().expect("solver paths fit the field"));
+        }
+        Command::Oqb {
+            known,
+            field,
+            bag,
+            out,
+        } => {
+            let board = field.unwrap_or(Board::empty());
+            let pieces: Vec<Piece> = (0..known.len()).filter_map(|i| known.get(i)).collect();
+            if pieces.is_empty() {
+                eprintln!("the known queue needs at least one piece");
+                return;
+            }
+            let tree = match oqb::build(&mut memo::Solver::default(), board, &pieces, bag) {
+                Ok(tree) => tree,
+                Err(e) => {
+                    eprintln!("cannot build the tree: {e}");
+                    return;
+                }
+            };
+            let json = oqb::json(&tree);
+            match out {
+                Some(path) => {
+                    if let Err(e) = std::fs::write(&path, json) {
+                        eprintln!("cannot write {}: {e}", path.display());
+                    }
+                }
+                None => println!("{json}"),
+            }
         }
         Command::Bench {
             fixture,

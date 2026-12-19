@@ -90,12 +90,12 @@ pub enum Outcome {
 
 /// One placement of a piece on a board, with its result.
 #[derive(Clone, Copy)]
-struct Child {
-    step: Step,
+pub(crate) struct Child {
+    pub(crate) step: Step,
     /// Board after `clearshift`, before a PC resets it.
-    after: Board<4>,
-    lines: u32,
-    pc: bool,
+    pub(crate) after: Board<4>,
+    pub(crate) lines: u32,
+    pub(crate) pc: bool,
 }
 
 /// Search B with a field cache. The cache keeps the placements of each (board, piece) across
@@ -124,6 +124,12 @@ impl Solver {
         let (score, ..) = self.value(queue, board, None, 0, state)?;
         let steps = self.walk(queue, board, state, false);
         Some(Best { score, steps })
+    }
+
+    /// Every legal placement of `piece` on `board`, from the field cache.
+    pub(crate) fn moves(&mut self, board: Board<4>, piece: Piece) -> &[Child] {
+        let (start, end) = self.field(board, piece);
+        &self.children[start as usize..end as usize]
     }
 
     /// The best path with a PC, or else the best partial path. After the last PC, the pieces

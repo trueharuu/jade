@@ -195,6 +195,7 @@ fn random_round_trip() {
                 field,
                 piece,
                 lock: next(2) == 0,
+                raise: next(2) == 0,
                 mirror: next(2) == 0,
                 comment: None,
             });
@@ -301,4 +302,27 @@ fn comment_rejects_non_ascii_and_long_text() {
         Err(Error::Unsupported("long comment"))
     );
     assert!(page("a".repeat(4095)).encode().is_ok());
+}
+
+#[test]
+fn raise_moves_the_field_up_after_the_lock() {
+    // The field of page 1 is what page 0 leaves after its raise.
+    let fumen = Fumen {
+        pages: vec![
+            Page {
+                field: Field::from_board(Board::<4>::from_bits(1)),
+                lock: true,
+                raise: true,
+                ..Page::default()
+            },
+            Page {
+                field: Field::from_board(Board::<4>::from_bits(1 << 10)),
+                ..Page::default()
+            },
+        ],
+    };
+    let back = decode(&fumen.encode().expect("fits"));
+    assert_eq!(back, fumen);
+    assert_eq!(back.pages[1].field.get(0, 1), Cell::Grey);
+    assert!(decode("v115@vhAAgh").pages[0].raise);
 }

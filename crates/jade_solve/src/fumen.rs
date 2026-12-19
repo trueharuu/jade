@@ -17,32 +17,42 @@ use crate::Step;
 /// # Errors
 ///
 /// Fails if a piece leaves the field. A path from the solver never does.
+pub fn score_fumen(board: Board<4>, state: State, best: &Best) -> Result<Fumen, jade_fumen::Error> {
+    path_fumen(board, 0, state, best.steps.iter().copied())
+}
+
+/// Writes `steps` as a glued fumen, one page per step. `board` is the logical field before the
+/// first step. Its `filler` full rows sit on the floor, and the start field drops them.
+///
+/// # Errors
+///
+/// Fails if a piece leaves the field. A path from the solver never does.
 ///
 /// # Panics
 ///
 /// Never. A 4-line board has at most four filler rows.
-pub fn score_fumen(board: Board<4>, state: State, best: &Best) -> Result<Fumen, jade_fumen::Error> {
-    let mut minos = Vec::with_capacity(best.steps.len());
-    let mut labels = Vec::with_capacity(best.steps.len());
-    let (mut board, mut state) = (board, state);
-    let start = board;
-    for (i, &step) in best.steps.iter().enumerate() {
-        // `clearshift` keeps full rows as filler on the floor. Physical rows sit this many lower.
-        // The start field keeps its full rows until the first lock, so step 0 has no offset.
-        let filler = if i == 0 {
-            0
-        } else {
-            board.clearshift_with_count().1
-        };
+pub fn path_fumen(
+    board: Board<4>,
+    filler: u8,
+    state: State,
+    steps: impl Iterator<Item = Step>,
+) -> Result<Fumen, jade_fumen::Error> {
+    let start: Board<4> = Board::from_bits(board.bits() >> (10 * u32::from(filler)));
+    let mut minos = Vec::new();
+    let mut labels = Vec::new();
+    let (mut board, mut state, mut offset) = (board, state, filler);
+    for step in steps {
         let after = Board::from_bits(board.bits() | step.cells()).clearshift();
         let (lines, pc) = clear(board, after);
         let (next, event) = state.apply(step.spin, lines, pc);
         minos.push(mino(
             step,
-            i8::try_from(filler).expect("at most 4 filler rows"),
+            i8::try_from(offset).expect("at most 4 filler rows"),
         ));
         labels.push(event.to_string());
         (board, state) = (if pc { Board::empty() } else { after }, next);
+        // `clearshift` keeps full rows as filler on the floor. Physical rows sit this many lower.
+        offset = u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows");
     }
     let mut fumen = Fumen::glue(Field::from_board(start), &minos)?;
     for (page, label) in fumen.pages.iter_mut().zip(labels) {

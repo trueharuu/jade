@@ -457,7 +457,7 @@
     // Node t: 0 branch, 1 pc, 2 terminal. A pc node has one unglued page and its labels.
     function toNode(j, counter) {
       counter.count += 1;
-      const n = { t: 0, r: j.piece, value: j.value, k: [] };
+      const n = { t: 0, r: j.pieces, value: j.value, k: [] };
       if (j.kind === 'branch') { n.move = j.move; n.k = j.children.map(c => toNode(c, counter)); }
       else if (j.kind === 'pc') { n.t = 1; n.score = j.score; n.fumen = j.fumen; }
       else n.t = 2;
@@ -506,7 +506,7 @@
     // ---------- Cards ----------
     const evClass = e => e === '0' ? 'z' : '';
     function cardHTML(n) {
-      const rv = n.r ? `<div class="rv">${pieceHTML(n.r)}</div>` : '';
+      const rv = n.r.length ? `<div class="rv">${n.r.map(pieceHTML).join("")}</div>` : "";
       if (n.t === 2) return `${rv}<div class="x" title="no PC">✕</div>`;
       if (n.t === 0) {
         const pill = n.k.length ? `<span class="pill">${n.k.length}</span>` : '';

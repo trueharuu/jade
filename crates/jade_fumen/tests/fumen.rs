@@ -50,20 +50,12 @@ fn unlocked_page() {
 }
 
 #[test]
-fn mirror_changes_the_next_field() {
-    let fumen = decode("v115@RhA8IeB8HeC8GeAQLvhAAAA");
-    assert_eq!(fumen.pages.len(), 2);
-    let first = &fumen.pages[0];
-    assert!(first.mirror);
-    assert_eq!(first.field.get(0, 0), Cell::Grey);
-    assert_eq!(first.field.get(1, 0), Cell::Grey);
-    assert_eq!(first.field.get(0, 1), Cell::Grey);
-    let second = &fumen.pages[1];
-    assert!(!second.mirror);
-    assert_eq!(second.field.get(8, 0), Cell::Grey);
-    assert_eq!(second.field.get(9, 0), Cell::Grey);
-    assert_eq!(second.field.get(9, 1), Cell::Grey);
-    assert_eq!(second.field.get(0, 0), Cell::Empty);
+fn garbage_cells_are_rejected() {
+    // tetris-fumen vector. Its garbage row holds cells, which the 6-line field cannot store.
+    assert_eq!(
+        "v115@RhA8IeB8HeC8GeAQLvhAAAA".parse::<Fumen>(),
+        Err(Error::Garbage)
+    );
 }
 
 #[test]
@@ -185,12 +177,18 @@ fn random_round_trip() {
         let mut pages = Vec::new();
         for _ in 0..=next(6) {
             let field = Field::from_board(Board::<6>::from_bits(next(1 << 60)));
-            let piece = (next(2) == 0).then(|| Mino {
-                piece: Piece::ALL[usize::try_from(next(7)).expect("index is below 7")],
-                rot: u8::try_from(next(4)).expect("rotation is below 4"),
-                col: 2 + i8::try_from(next(6)).expect("column is below 6"),
-                row: 3 + i8::try_from(next(16)).expect("row is below 16"),
-            });
+            let piece = (next(2) == 0)
+                .then(|| Mino {
+                    piece: Piece::ALL[usize::try_from(next(7)).expect("index is below 7")],
+                    rot: u8::try_from(next(4)).expect("rotation is below 4"),
+                    col: i8::try_from(next(10)).expect("column is below 10"),
+                    row: i8::try_from(next(6)).expect("row is below 6"),
+                })
+                .filter(|mino| {
+                    mino.cells()
+                        .iter()
+                        .all(|&(x, y)| (0..10).contains(&x) && (0..6).contains(&y))
+                });
             pages.push(Page {
                 field,
                 piece,

@@ -63,6 +63,28 @@ impl Bag {
     }
 }
 
+/// A set of bag pieces, one bit each. Equal subtrees merge into one node with their union.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Pieces(u8);
+
+impl Pieces {
+    pub fn iter(self) -> impl Iterator<Item = Piece> {
+        Piece::ALL
+            .into_iter()
+            .filter(move |&p| self.0 >> p as u8 & 1 == 1)
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl From<Option<Piece>> for Pieces {
+    fn from(piece: Option<Piece>) -> Self {
+        Self(piece.map_or(0, |p| 1 << p as u8))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// The best PC path from the node. `fumen` is the unglued board. Its comment lists the labels.
@@ -76,8 +98,8 @@ pub enum Kind {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
-    /// The reveal that reached this node. `None` at the root.
-    pub piece: Option<Piece>,
+    /// The bag reveals that reach this node. Empty at the root.
+    pub piece: Pieces,
     /// Expected total score from the root. A terminal node scores 0.
     pub value: f64,
     pub kind: Kind,
@@ -204,13 +226,16 @@ impl Candidate {
     fn encode(self) -> Result<Node, Error> {
         let kind = match self.kind {
             Choice::Terminal => Kind::Terminal,
-            Choice::Branch { at, step, children } => Kind::Branch {
-                fumen: path_fumen(at.board, at.filler, at.state, once(step))?.encode()?,
-                children: children
+            Choice::Branch { at, step, children } => {
+                let nodes = children
                     .into_iter()
                     .map(Self::encode)
-                    .collect::<Result<_, _>>()?,
-            },
+                    .collect::<Result<Vec<_>, _>>()?;
+                Kind::Branch {
+                    fumen: path_fumen(at.board, at.filler, at.state, once(step))?.encode()?,
+                    children: merge_equal(nodes),
+                }
+            }
             Choice::Pc { at, best } => {
                 let glued = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?;
                 let labels: Vec<String> = glued
@@ -227,11 +252,28 @@ impl Candidate {
             }
         };
         Ok(Node {
-            piece: self.piece,
+            piece: self.piece.into(),
             value: self.value,
             kind,
         })
     }
+}
+
+/// Merges siblings whose subtrees are equal. A merged node holds the union of their pieces.
+/// Each sibling is one bag draw, so the parent's average is already counted.
+fn merge_equal(nodes: Vec<Node>) -> Vec<Node> {
+    let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match out.iter_mut().find(|kept| same_subtree(kept, &node)) {
+            Some(kept) => kept.piece = kept.piece.union(node.piece),
+            None => out.push(node),
+        }
+    }
+    out
+}
+
+fn same_subtree(a: &Node, b: &Node) -> bool {
+    a.value.to_bits() == b.value.to_bits() && a.kind == b.kind
 }
 
 fn expand(
@@ -382,7 +424,7 @@ fn leaf(
     }
 }
 
-/// Writes the tree as JSON. Each node has `piece`, `value` and `kind`. A `pc` node has its
+/// Writes the tree as JSON. Each node has `pieces`, `value` and `kind`. A `pc` node has its
 /// `score` and a `fumen` of its path. A `branch` node has its `move` and `children`.
 #[must_use]
 pub fn json(node: &Node) -> String {
@@ -393,10 +435,14 @@ pub fn json(node: &Node) -> String {
 
 fn write_node(node: &Node, out: &mut String) {
     out.push('{');
-    match node.piece {
-        Some(piece) => write!(out, "\"piece\":\"{piece:?}\"").expect("writing to a String"),
-        None => out.push_str("\"piece\":null"),
+    out.push_str("\"pieces\":[");
+    for (i, piece) in node.piece.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        write!(out, "\"{piece:?}\"").expect("writing to a String");
     }
+    out.push(']');
     write!(out, ",\"value\":{}", node.value).expect("writing to a String");
     match &node.kind {
         Kind::Pc { best, fumen } => write!(

@@ -37,7 +37,9 @@ fn one_reveal_then_leaves() {
     let Kind::Branch { fumen, children } = &tree.kind else {
         panic!("one reveal should branch");
     };
-    assert_eq!(children.len(), 4);
+    let mut covered: Vec<Piece> = children.iter().flat_map(|c| c.piece.iter()).collect();
+    covered.sort_by_key(|p| *p as u8);
+    assert_eq!(covered, [Piece::T, Piece::J, Piece::L, Piece::Z]);
     assert!(fumen.starts_with("v115@"), "the move is a fumen");
     for child in children {
         assert!(
@@ -45,7 +47,14 @@ fn one_reveal_then_leaves() {
             "leaves have no children"
         );
     }
-    let mean = children.iter().map(|c| c.value).sum::<f64>() / 4.0;
+    let mean = children
+        .iter()
+        .map(|c| {
+            let n = u8::try_from(c.piece.iter().count()).expect("a bag has at most 7 pieces");
+            c.value * f64::from(n)
+        })
+        .sum::<f64>()
+        / 4.0;
     assert!((tree.value - mean).abs() < 1e-9);
 }
 

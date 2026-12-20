@@ -1,6 +1,8 @@
 //! The OQB tree. A leaf has `TOTAL` pieces between the setup and the queue.
 //! See `docs/oqb-tree.md`.
 
+mod graph;
+
 use std::fmt::Write;
 use std::iter::once;
 
@@ -10,6 +12,7 @@ use jade_fumen::Error;
 use jade_score::State;
 use rayon::prelude::*;
 
+use self::graph::Graph;
 use crate::Best;
 use crate::Queue;
 use crate::fumen::path_fumen;
@@ -95,73 +98,135 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag) -> Result<Node, Error> 
     };
     let placed = field.bits().count_ones() as usize / 4;
     if known.len() + placed >= TOTAL {
-        return leaf(&mut Solver::default(), start, known, None);
+        return leaf(&mut Worker::default(), start, known, None).encode();
     }
     let (&front, rest) = known
         .split_first()
         .expect("a node below the total holds a queue piece");
     let moves = Solver::default().moves(field, front).to_vec();
+    let depth = TOTAL - placed - known.len();
+    // Short queues bound the cost of walking the graph without a score memo.
+    let use_graph = (6..=7).contains(&known.len()) && field.bits().count_ones().is_multiple_of(4);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
     let nodes = moves
         .into_par_iter()
-        .map_init(Solver::default, |solver, mv| {
-            branch(solver, start, mv, rest, bag, None)
-        })
-        .collect::<Result<Vec<Node>, Error>>()?;
+        .map_init(
+            || {
+                let graph = use_graph.then(|| Graph::new(&known[depth..], placed + depth));
+                Worker {
+                    solver: Solver::default(),
+                    graph,
+                }
+            },
+            |worker, mv| branch(worker, start, mv, rest, bag, None),
+        )
+        .collect::<Vec<_>>();
     let mut best = None;
     for node in nodes {
         keep(&mut best, node);
     }
-    Ok(best.unwrap_or_else(|| terminal(None)))
+    best.unwrap_or_else(|| terminal(None)).encode()
+}
+
+#[derive(Default)]
+struct Worker {
+    solver: Solver,
+    graph: Option<Graph>,
+}
+
+struct Candidate {
+    piece: Option<Piece>,
+    value: f64,
+    kind: Choice,
+}
+
+enum Choice {
+    Pc(Position, Best),
+    Terminal,
+    Branch(Position, crate::Step, Vec<Candidate>),
+}
+
+impl Candidate {
+    fn encode(self) -> Result<Node, Error> {
+        let kind = match self.kind {
+            Choice::Terminal => Kind::Terminal,
+            Choice::Branch(at, step, children) => Kind::Branch {
+                fumen: path_fumen(at.board, at.filler, at.state, once(step))?.encode()?,
+                children: children
+                    .into_iter()
+                    .map(Self::encode)
+                    .collect::<Result<_, _>>()?,
+            },
+            Choice::Pc(at, best) => {
+                let glued = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?;
+                let labels: Vec<String> = glued
+                    .pages
+                    .iter()
+                    .filter_map(|p| p.comment.clone())
+                    .collect();
+                let mut one = glued.unglue()?;
+                one.pages[0].comment = Some(labels.join(","));
+                Kind::Pc {
+                    best,
+                    fumen: one.encode()?,
+                }
+            }
+        };
+        Ok(Node {
+            piece: self.piece,
+            value: self.value,
+            kind,
+        })
+    }
 }
 
 fn expand(
-    solver: &mut Solver,
+    worker: &mut Worker,
     at: Position,
     queue: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
-) -> Result<Node, Error> {
+) -> Candidate {
     let placed = at.board.bits().count_ones() as usize / 4;
     if queue.len() + placed >= TOTAL {
-        return leaf(solver, at, queue, piece);
+        return leaf(worker, at, queue, piece);
     }
     let (&front, rest) = queue
         .split_first()
         .expect("a node below the total holds a queue piece");
-    let moves = solver.moves(at.board, front).to_vec();
-    let mut best: Option<Node> = None;
+    let moves = worker.solver.moves(at.board, front).to_vec();
+    let mut best: Option<Candidate> = None;
     for mv in moves {
-        let node = branch(solver, at, mv, rest, bag, piece)?;
+        let node = branch(worker, at, mv, rest, bag, piece);
         keep(&mut best, node);
     }
-    Ok(best.unwrap_or_else(|| terminal(piece)))
+    best.unwrap_or_else(|| terminal(piece))
 }
 
 /// Keeps `node` if it beats `best`. A tie keeps the earlier node.
-fn keep(best: &mut Option<Node>, node: Node) {
+fn keep(best: &mut Option<Candidate>, node: Candidate) {
     if best.as_ref().is_none_or(|b| node.value > b.value) {
         *best = Some(node);
     }
 }
 
-fn terminal(piece: Option<Piece>) -> Node {
-    Node {
+fn terminal(piece: Option<Piece>) -> Candidate {
+    Candidate {
         piece,
         value: 0.0,
-        kind: Kind::Terminal,
+        kind: Choice::Terminal,
     }
 }
 
 /// The node after `mv` is the front piece. Its children reveal each bag piece.
 fn branch(
-    solver: &mut Solver,
+    worker: &mut Worker,
     at: Position,
     mv: Child,
     rest: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
-) -> Result<Node, Error> {
+) -> Candidate {
     let (state, event) = at.state.apply(mv.step.spin, mv.lines, mv.pc);
     let board = if mv.pc { Board::empty() } else { mv.after };
     let next = Position {
@@ -170,57 +235,42 @@ fn branch(
         state,
         score: at.score + event.score(),
     };
-    let fumen = path_fumen(at.board, at.filler, at.state, once(mv.step))?.encode()?;
     let mut queue = rest.to_vec();
     let mut children = Vec::new();
     for revealed in bag.pieces() {
         queue.push(revealed);
         children.push(expand(
-            solver,
+            worker,
             next,
             &queue,
             bag.draw(revealed),
             Some(revealed),
-        )?);
+        ));
         queue.pop();
     }
     let total: f64 = children.iter().map(|child| child.value).sum();
     let count = f64::from(u8::try_from(children.len()).expect("a bag has at most 7 pieces"));
-    Ok(Node {
+    Candidate {
         piece,
         value: total / count,
-        kind: Kind::Branch { fumen, children },
-    })
+        kind: Choice::Branch(at, mv.step, children),
+    }
 }
 
-fn leaf(
-    solver: &mut Solver,
-    at: Position,
-    queue: &[Piece],
-    piece: Option<Piece>,
-) -> Result<Node, Error> {
+fn leaf(worker: &mut Worker, at: Position, queue: &[Piece], piece: Option<Piece>) -> Candidate {
     let queue = Queue::new(queue).expect("a leaf queue holds at most TOTAL pieces");
-    let Some(best) = solver.best(at.board, queue, at.state) else {
-        return Ok(Node {
-            piece,
-            value: 0.0,
-            kind: Kind::Terminal,
-        });
+    let result = match &mut worker.graph {
+        Some(graph) if graph.accepts(queue) => graph.best(at.board, queue, at.state),
+        _ => worker.solver.best(at.board, queue, at.state),
     };
-    let glued = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?;
-    let labels: Vec<String> = glued
-        .pages
-        .iter()
-        .filter_map(|p| p.comment.clone())
-        .collect();
-    let mut one = glued.unglue()?;
-    one.pages[0].comment = Some(labels.join(","));
-    let fumen = one.encode()?;
-    Ok(Node {
+    let Some(best) = result else {
+        return terminal(piece);
+    };
+    Candidate {
         piece,
         value: f64::from(at.score + best.score),
-        kind: Kind::Pc { best, fumen },
-    })
+        kind: Choice::Pc(at, best),
+    }
 }
 
 /// Writes the tree as JSON. Each node has `piece`, `value` and `kind`. A `pc` node has its

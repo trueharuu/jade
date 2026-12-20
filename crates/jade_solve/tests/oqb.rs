@@ -74,3 +74,18 @@ fn drawing_the_last_bag_piece_refills_it() {
     assert_eq!(Bag::new(&[Piece::L]).draw(Piece::L), Bag::FULL);
     assert_ne!(Bag::new(&[Piece::L, Piece::J]).draw(Piece::L), Bag::FULL);
 }
+
+#[test]
+fn three_reveals_match_saved_tree() {
+    use Piece::{I, J, L, O, S, T, Z};
+    let tree = build(
+        field("v115@PhA8IeB8IeA8JeAgH"),
+        &[Z, J, I, T, L, O, I],
+        Bag::new(&[O, S, T, J, L, Z]),
+    )
+    .expect("tree builds");
+    assert_eq!(
+        jade_solve::oqb::json(&tree),
+        include_str!("../../../tree.json")
+    );
+}

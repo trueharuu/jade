@@ -335,9 +335,16 @@ impl Solver {
     }
 }
 
+/// Visits each distinct placement once, in movegen order. Placements with the same result keep
+/// only the highest spin. Among equal spins, the first rotation is kept.
 pub(crate) fn placements(board: Board<4>, piece: Piece, mut visit: impl FnMut(Child)) {
     let sets = movegen::placements_spin(board, piece, Spins::T);
-    for (spin, set) in [Spin::None, Spin::Mini, Spin::Full].into_iter().zip(sets) {
+    let mut found: Vec<(usize, Child)> = Vec::new();
+    for (rank, (spin, set)) in [Spin::None, Spin::Mini, Spin::Full]
+        .into_iter()
+        .zip(sets)
+        .enumerate()
+    {
         for (rot, pivots) in set.iter().enumerate() {
             let shift = pivot_shift(piece, rot);
             let mut bits = pivots.bits();
@@ -352,13 +359,28 @@ pub(crate) fn placements(board: Board<4>, piece: Piece, mut visit: impl FnMut(Ch
                 bits &= bits - 1;
                 let after = Board::from_bits(board.bits() | step.cells()).clearshift();
                 let (lines, pc) = jade_score::clear(board, after);
-                visit(Child {
-                    step,
-                    after,
-                    lines,
-                    pc,
-                });
+                found.push((
+                    rank,
+                    Child {
+                        step,
+                        after,
+                        lines,
+                        pc,
+                    },
+                ));
             }
+        }
+    }
+    for (i, &(rank, child)) in found.iter().enumerate() {
+        let beaten = found.iter().enumerate().any(|(j, &(other_rank, other))| {
+            j != i
+                && other.after.bits() == child.after.bits()
+                && other.lines == child.lines
+                && other.pc == child.pc
+                && (other_rank > rank || (other_rank == rank && j < i))
+        });
+        if !beaten {
+            visit(child);
         }
     }
 }
@@ -379,61 +401,4 @@ fn pieces(queue: Queue, hold: Option<Piece>, pos: usize) -> Option<[u8; 7]> {
         total += 1;
     }
     (total <= 11 && counts.iter().all(|&n| n <= 7)).then_some(counts)
-}
-
-#[cfg(test)]
-mod temp_dup_count {
-    use std::collections::HashSet;
-
-    use jade_core::board::Board;
-    use jade_core::piece::Piece;
-
-    use super::{Child, placements};
-
-    #[test]
-    fn count_duplicates() {
-        let Ok(path) = std::env::var("JADE_LEAVES") else {
-            return;
-        };
-        let text = std::fs::read_to_string(path).expect("leaf file");
-        let mut boards = HashSet::new();
-        for line in text.lines() {
-            let bits: u64 = line.split(' ').next().unwrap().parse().unwrap();
-            boards.insert(bits);
-        }
-        let mut total = [0usize; 7];
-        let mut symmetric = [0usize; 7];
-        let mut dominated = [0usize; 7];
-        for bits in &boards {
-            let board = Board::<4>::from_bits(*bits);
-            for p in Piece::ALL {
-                let mut children: Vec<Child> = Vec::new();
-                placements(board, p, |c| children.push(c));
-                let i = p as usize;
-                total[i] += children.len();
-                let mut sym = HashSet::new();
-                let mut dom = HashSet::new();
-                for c in &children {
-                    let event = (c.after.bits(), format!("{:?}", c.lines), c.pc);
-                    sym.insert((event.clone(), format!("{:?}", c.step.spin)));
-                    dom.insert(event);
-                }
-                symmetric[i] += sym.len();
-                dominated[i] += dom.len();
-            }
-        }
-        let n = boards.len();
-        println!("boards {n}");
-        for p in Piece::ALL {
-            let i = p as usize;
-            println!(
-                "{:?}: total {} distinct(after,lines,pc,spin) {} distinct(after,lines,pc) {}",
-                p, total[i], symmetric[i], dominated[i]
-            );
-        }
-        let t: usize = total.iter().sum();
-        let s: usize = symmetric.iter().sum();
-        let d: usize = dominated.iter().sum();
-        println!("ALL total {t} spin-kept {s} ({:.2}x) all-kept {d} ({:.2}x)", t as f64 / s as f64, t as f64 / d as f64);
-    }
 }

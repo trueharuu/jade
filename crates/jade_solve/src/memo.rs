@@ -103,7 +103,8 @@ pub(crate) struct Child {
 #[derive(Default)]
 pub struct Solver {
     /// (board, piece) to a range of `children`.
-    fields: Table<(u32, u32)>,
+    /// Per board, the child range of each piece. `None` until movegen runs for that piece.
+    fields: Table<[Option<(u32, u32)>; 7]>,
     children: Vec<Child>,
     memo: Table<Value>,
     /// `live` answers: board (40 bits) and 7 piece counts of 3 bits.
@@ -260,8 +261,8 @@ impl Solver {
 
     /// The range of `children` for `piece` on `board`. Runs movegen on the first request only.
     fn field(&mut self, board: Board<4>, piece: Piece) -> (u32, u32) {
-        let key = board.bits() | (piece as u64) << 40;
-        if let Some(&range) = self.fields.get(&key) {
+        let slot = &mut self.fields.entry(board.bits()).or_insert([None; 7])[piece as usize];
+        if let Some(range) = *slot {
             return range;
         }
         let start = u32::try_from(self.children.len()).expect("fewer than 2^32 children");
@@ -291,7 +292,7 @@ impl Solver {
             }
         }
         let end = u32::try_from(self.children.len()).expect("fewer than 2^32 children");
-        self.fields.insert(key, (start, end));
+        *slot = Some((start, end));
         (start, end)
     }
 

@@ -31,7 +31,7 @@ fn key(board: Board<4>, hold: Option<Piece>, pos: usize, state: State) -> Key {
 
 /// One multiply. The key is one word, so `SipHash` costs more than it gains.
 #[derive(Default)]
-struct KeyHasher(u64);
+pub(crate) struct KeyHasher(u64);
 
 impl Hasher for KeyHasher {
     fn write(&mut self, _: &[u8]) {
@@ -47,7 +47,7 @@ impl Hasher for KeyHasher {
     }
 }
 
-type Table<V> = HashMap<u64, V, BuildHasherDefault<KeyHasher>>;
+pub(crate) type Table<V> = HashMap<u64, V, BuildHasherDefault<KeyHasher>>;
 
 /// A live node's children: `edges[start..]`, grouped by piece in `Piece` order. `ends[p]`
 /// is the end of piece `p`'s group, counted from `start`.
@@ -266,31 +266,7 @@ impl Solver {
             return range;
         }
         let start = u32::try_from(self.children.len()).expect("fewer than 2^32 children");
-        let sets = movegen::placements_spin(board, piece, Spins::T);
-        for (spin, set) in [Spin::None, Spin::Mini, Spin::Full].into_iter().zip(sets) {
-            for (rot, pivots) in set.iter().enumerate() {
-                let shift = pivot_shift(piece, rot);
-                let mut bits = pivots.bits();
-                while bits != 0 {
-                    let step = Step {
-                        piece,
-                        rot: u8::try_from(rot).expect("rotation is below 4"),
-                        origin: u8::try_from(bits.trailing_zeros() - shift)
-                            .expect("origin is below 64"),
-                        spin,
-                    };
-                    bits &= bits - 1;
-                    let after = Board::from_bits(board.bits() | step.cells()).clearshift();
-                    let (lines, pc) = jade_score::clear(board, after);
-                    self.children.push(Child {
-                        step,
-                        after,
-                        lines,
-                        pc,
-                    });
-                }
-            }
-        }
+        placements(board, piece, |child| self.children.push(child));
         let end = u32::try_from(self.children.len()).expect("fewer than 2^32 children");
         *slot = Some((start, end));
         (start, end)
@@ -356,6 +332,34 @@ impl Solver {
         }
         self.memo.insert(key, best);
         best
+    }
+}
+
+pub(crate) fn placements(board: Board<4>, piece: Piece, mut visit: impl FnMut(Child)) {
+    let sets = movegen::placements_spin(board, piece, Spins::T);
+    for (spin, set) in [Spin::None, Spin::Mini, Spin::Full].into_iter().zip(sets) {
+        for (rot, pivots) in set.iter().enumerate() {
+            let shift = pivot_shift(piece, rot);
+            let mut bits = pivots.bits();
+            while bits != 0 {
+                let step = Step {
+                    piece,
+                    rot: u8::try_from(rot).expect("rotation is below 4"),
+                    origin: u8::try_from(bits.trailing_zeros() - shift)
+                        .expect("origin is below 64"),
+                    spin,
+                };
+                bits &= bits - 1;
+                let after = Board::from_bits(board.bits() | step.cells()).clearshift();
+                let (lines, pc) = jade_score::clear(board, after);
+                visit(Child {
+                    step,
+                    after,
+                    lines,
+                    pc,
+                });
+            }
+        }
     }
 }
 

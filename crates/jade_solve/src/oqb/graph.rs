@@ -84,14 +84,6 @@ impl Graph {
         }
     }
 
-    // A PC during reveals can consume more of the known queue.
-    pub(super) fn accepts(&self, queue: Queue) -> bool {
-        self.prefix
-            .iter()
-            .enumerate()
-            .all(|(i, &p)| queue.get(i) == Some(p))
-    }
-
     // Ignore queue and reachability. Every PC must still tile the holes.
     fn covers(&mut self, left: u64) -> bool {
         if left == 0 {

@@ -19,9 +19,18 @@ use crate::Step;
 use crate::fumen::path_fumen;
 use crate::memo::Child;
 use crate::memo::Solver;
+use crate::memo::Table;
 
 /// Pieces from the setup and the queue at a leaf. Matches the `CAP` of `jade_old`.
 const TOTAL: usize = 11;
+
+/// Leaf queues of this length or longer use a graph. Shorter queues use the solver.
+const GRAPH_MIN: usize = 6;
+const GRAPH_MAX: usize = 7;
+
+/// Front pieces that key a graph. Any value up to the queue length is valid. See
+/// `docs/oqb-graph-prefix.md`.
+const GRAPH_PREFIX: usize = 3;
 
 /// The pieces the next reveal can be. Drawing the last piece refills the bag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,28 +109,15 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
     let goal = if strict { TOTAL - 1 } else { TOTAL };
     let placed = field.bits().count_ones() as usize / 4;
     if known.len() + placed >= goal {
-        return leaf(&mut Worker::default(), start, known, None).encode();
+        return leaf(&mut Worker::default(), start, known, None, goal).encode();
     }
-    let (&front, rest) = known
-        .split_first()
-        .expect("a node below the total holds a queue piece");
-    let moves = Solver::default().moves(field, front).to_vec();
-    let depth = goal - placed - known.len();
-    // Short queues bound the cost of walking the graph without a score memo.
-    let use_graph = (6..=7).contains(&known.len()) && field.bits().count_ones().is_multiple_of(4);
+    let roots = options(&mut Solver::default(), field, known);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
-    let nodes = moves
+    let nodes = roots
         .into_par_iter()
-        .map_init(
-            || {
-                let graph = use_graph.then(|| Graph::new(&known[depth..], placed + depth));
-                Worker {
-                    solver: Solver::default(),
-                    graph,
-                }
-            },
-            |worker, mv| branch(worker, start, mv, rest, bag, None, goal),
-        )
+        .map_init(Worker::default, |worker, (mv, after)| {
+            branch(worker, start, mv, &after, bag, None, goal)
+        })
         .collect::<Vec<_>>();
     let mut best = None;
     for node in nodes {
@@ -133,7 +129,7 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
 #[derive(Default)]
 struct Worker {
     solver: Solver,
-    graph: Option<Graph>,
+    graphs: Table<Graph>,
 }
 
 struct Candidate {
@@ -199,18 +195,39 @@ fn expand(
 ) -> Candidate {
     let placed = at.board.bits().count_ones() as usize / 4;
     if queue.len() + placed >= goal {
-        return leaf(worker, at, queue, piece);
+        return leaf(worker, at, queue, piece, goal);
     }
-    let (&front, rest) = queue
-        .split_first()
-        .expect("a node below the total holds a queue piece");
-    let moves = worker.solver.moves(at.board, front).to_vec();
     let mut best: Option<Candidate> = None;
-    for mv in moves {
-        let node = branch(worker, at, mv, rest, bag, piece, goal);
+    for (mv, after) in options(&mut worker.solver, at.board, queue) {
+        let node = branch(worker, at, mv, &after, bag, piece, goal);
         keep(&mut best, node);
     }
     best.unwrap_or_else(|| terminal(piece))
+}
+
+/// Each placement the next step can make, with the queue left after it. The front piece is
+/// played, or the second piece is played with the front kept first. Holding the front piece
+/// gives the same orders as putting it at the front of the queue.
+fn options(solver: &mut Solver, board: Board<4>, queue: &[Piece]) -> Vec<(Child, Vec<Piece>)> {
+    let Some((&front, rest)) = queue.split_first() else {
+        return Vec::new();
+    };
+    let mut out: Vec<(Child, Vec<Piece>)> = solver
+        .moves(board, front)
+        .iter()
+        .map(|&mv| (mv, rest.to_vec()))
+        .collect();
+    // Equal pieces give the same orders as the direct play.
+    if let Some((&second, after)) = rest.split_first().filter(|&(&p, _)| p != front) {
+        let kept: Vec<Piece> = once(front).chain(after.iter().copied()).collect();
+        out.extend(
+            solver
+                .moves(board, second)
+                .iter()
+                .map(|&mv| (mv, kept.clone())),
+        );
+    }
+    out
 }
 
 /// Keeps `node` if it beats `best`. A tie keeps the earlier node.
@@ -273,11 +290,28 @@ fn branch(
     }
 }
 
-fn leaf(worker: &mut Worker, at: Position, queue: &[Piece], piece: Option<Piece>) -> Candidate {
-    let queue = Queue::new(queue).expect("a leaf queue holds at most TOTAL pieces");
-    let result = match &mut worker.graph {
-        Some(graph) if graph.accepts(queue) => graph.best(at.board, queue, at.state),
-        _ => worker.solver.best(at.board, queue, at.state),
+fn leaf(
+    worker: &mut Worker,
+    at: Position,
+    pieces: &[Piece],
+    piece: Option<Piece>,
+    goal: usize,
+) -> Candidate {
+    let queue = Queue::new(pieces).expect("a leaf queue holds at most TOTAL pieces");
+    let result = if (GRAPH_MIN..=GRAPH_MAX).contains(&pieces.len()) {
+        // The graph's start is the piece count the leaf reaches. See `docs/oqb-graph-prefix.md`.
+        let start = goal - pieces.len();
+        let mut key = start as u64;
+        for &p in &pieces[..GRAPH_PREFIX] {
+            key = key << 3 | p as u64;
+        }
+        let graph = worker
+            .graphs
+            .entry(key)
+            .or_insert_with(|| Graph::new(&pieces[..GRAPH_PREFIX], start));
+        graph.best(at.board, queue, at.state)
+    } else {
+        worker.solver.best(at.board, queue, at.state)
     };
     let Some(best) = result else {
         return terminal(piece);

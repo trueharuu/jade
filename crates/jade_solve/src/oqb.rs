@@ -90,22 +90,23 @@ struct Position {
 /// # Panics
 ///
 /// Panics if `known` is empty and the field has fewer than `TOTAL` pieces. The CLI checks this.
-pub fn build(field: Board<4>, known: &[Piece], bag: Bag) -> Result<Node, Error> {
+pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result<Node, Error> {
     let start = Position {
         board: field,
         filler: 0,
         state: State::default(),
         score: 0,
     };
+    let goal = if strict { TOTAL - 1 } else { TOTAL };
     let placed = field.bits().count_ones() as usize / 4;
-    if known.len() + placed >= TOTAL {
+    if known.len() + placed >= goal {
         return leaf(&mut Worker::default(), start, known, None).encode();
     }
     let (&front, rest) = known
         .split_first()
         .expect("a node below the total holds a queue piece");
     let moves = Solver::default().moves(field, front).to_vec();
-    let depth = TOTAL - placed - known.len();
+    let depth = goal - placed - known.len();
     // Short queues bound the cost of walking the graph without a score memo.
     let use_graph = (6..=7).contains(&known.len()) && field.bits().count_ones().is_multiple_of(4);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
@@ -119,7 +120,7 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag) -> Result<Node, Error> 
                     graph,
                 }
             },
-            |worker, mv| branch(worker, start, mv, rest, bag, None),
+            |worker, mv| branch(worker, start, mv, rest, bag, None, goal),
         )
         .collect::<Vec<_>>();
     let mut best = None;
@@ -194,9 +195,10 @@ fn expand(
     queue: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
+    goal: usize,
 ) -> Candidate {
     let placed = at.board.bits().count_ones() as usize / 4;
-    if queue.len() + placed >= TOTAL {
+    if queue.len() + placed >= goal {
         return leaf(worker, at, queue, piece);
     }
     let (&front, rest) = queue
@@ -205,7 +207,7 @@ fn expand(
     let moves = worker.solver.moves(at.board, front).to_vec();
     let mut best: Option<Candidate> = None;
     for mv in moves {
-        let node = branch(worker, at, mv, rest, bag, piece);
+        let node = branch(worker, at, mv, rest, bag, piece, goal);
         keep(&mut best, node);
     }
     best.unwrap_or_else(|| terminal(piece))
@@ -234,6 +236,7 @@ fn branch(
     rest: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
+    goal: usize,
 ) -> Candidate {
     let (state, event) = at.state.apply(mv.step.spin, mv.lines, mv.pc);
     let board = if mv.pc { Board::empty() } else { mv.after };
@@ -253,6 +256,7 @@ fn branch(
             &queue,
             bag.draw(revealed),
             Some(revealed),
+            goal,
         ));
         queue.pop();
     }

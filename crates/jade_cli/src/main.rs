@@ -56,6 +56,9 @@ enum Command {
         /// Writes the JSON to this file. Without it, the JSON goes to stdout.
         #[arg(short, long)]
         out: Option<PathBuf>,
+        /// Stop when only enough pieces to fill the field are known.
+        #[arg(long)]
+        strict: bool,
     },
     /// Mean time per best-score call over every queue of a fixture.
     Bench {
@@ -182,6 +185,7 @@ fn main() {
             field,
             bag,
             out,
+            strict,
         } => {
             let board = field.unwrap_or(Board::empty());
             let pieces: Vec<Piece> = (0..known.len()).filter_map(|i| known.get(i)).collect();
@@ -190,7 +194,7 @@ fn main() {
                 return;
             }
             let i = Instant::now();
-            let tree = match oqb::build(board, &pieces, bag) {
+            let tree = match oqb::build(board, &pieces, bag, strict) {
                 Ok(tree) => tree,
                 Err(e) => {
                     eprintln!("cannot build the tree: {e}");

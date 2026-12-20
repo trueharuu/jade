@@ -31,6 +31,7 @@ fn one_reveal_then_leaves() {
         field(SETUP_3),
         &known,
         Bag::new(&[Piece::T, Piece::J, Piece::L, Piece::Z]),
+        false,
     )
     .expect("tree builds");
     let Kind::Branch { fumen, children } = &tree.kind else {
@@ -65,6 +66,7 @@ fn full_total_is_a_leaf() {
         field("v115@BhB8IeB8IeB8GeB8MeAgH"),
         &known,
         Bag::new(&[Piece::L]),
+        false,
     )
     .expect("tree builds");
     assert!(!matches!(tree.kind, Kind::Branch { .. }));
@@ -88,6 +90,6 @@ fn three_reveals_match_saved_tree() {
         Piece::I,
     ];
     let bag = Bag::new(&[Piece::O, Piece::S, Piece::T, Piece::J, Piece::L, Piece::Z]);
-    let tree = build(field("v115@PhA8IeB8IeA8JeAgH"), &known, bag).expect("tree builds");
+    let tree = build(field("v115@PhA8IeB8IeA8JeAgH"), &known, bag, false).expect("tree builds");
     assert_eq!(json(&tree), include_str!("../../../tree.json"));
 }

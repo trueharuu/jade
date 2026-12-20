@@ -6,6 +6,7 @@ mod graph;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::iter::once;
+use std::sync::Arc;
 
 use jade_core::board::Board;
 use jade_core::piece::Piece;
@@ -14,6 +15,8 @@ use jade_score::State;
 use rayon::prelude::*;
 
 use self::graph::Graph;
+use self::graph::Registry;
+use self::graph::shared_for;
 use crate::Best;
 use crate::Queue;
 use crate::Step;
@@ -109,16 +112,25 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
     };
     let goal = if strict { TOTAL - 1 } else { TOTAL };
     let placed = field.bits().count_ones() as usize / 4;
+    let registry = Arc::new(Registry::default());
     if known.len() + placed >= goal {
-        return leaf(&mut Worker::default(), start, known, None, goal).encode();
+        return leaf(
+            &mut Worker::new(Arc::clone(&registry)),
+            start,
+            known,
+            None,
+            goal,
+        )
+        .encode();
     }
     let roots = options(&mut Solver::default(), field, known);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
     let nodes = roots
         .into_par_iter()
-        .map_init(Worker::default, |worker, (mv, after)| {
-            branch(worker, start, mv, &after, bag, None, goal)
-        })
+        .map_init(
+            || Worker::new(Arc::clone(&registry)),
+            |worker, (mv, after)| branch(worker, start, mv, &after, bag, None, goal),
+        )
         .collect::<Vec<_>>();
     let mut best = None;
     for node in nodes {
@@ -127,11 +139,22 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
     best.unwrap_or_else(|| terminal(None)).encode()
 }
 
-#[derive(Default)]
 struct Worker {
     solver: Solver,
     graphs: Table<Graph>,
     leaves: HashMap<LeafKey, Option<Best>>,
+    registry: Arc<Registry>,
+}
+
+impl Worker {
+    fn new(registry: Arc<Registry>) -> Self {
+        Self {
+            solver: Solver::default(),
+            graphs: Table::default(),
+            leaves: HashMap::new(),
+            registry,
+        }
+    }
 }
 
 /// The full input of a leaf search. Equal keys give equal results.
@@ -335,10 +358,13 @@ fn leaf(
             for &p in &pieces[..GRAPH_PREFIX] {
                 graph_key = graph_key << 3 | p as u64;
             }
-            let graph = worker
-                .graphs
-                .entry(graph_key)
-                .or_insert_with(|| Graph::new(&pieces[..GRAPH_PREFIX], start));
+            let graph = worker.graphs.entry(graph_key).or_insert_with(|| {
+                Graph::sharing(
+                    shared_for(&worker.registry, graph_key),
+                    &pieces[..GRAPH_PREFIX],
+                    start,
+                )
+            });
             graph.best(at.board, queue, at.state)
         } else {
             worker.solver.best(at.board, queue, at.state)

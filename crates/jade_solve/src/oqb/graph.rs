@@ -1,6 +1,11 @@
 //! Live placements shared by OQB leaves with the same queue prefix.
 
 use std::ops::Range;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 
 use jade_core::board::Board;
 use jade_core::piece::MASK;
@@ -15,19 +20,119 @@ use crate::memo::Table;
 use crate::memo::placements;
 use crate::takes;
 
+const SHARDS: usize = 64;
+const CHUNK: usize = 1 << 16;
+const CHUNKS: usize = 1 << 14;
+
 struct Edge {
     child: Child,
     next: usize,
 }
 
+/// Append-only slots. A slot is written once, before its index is shared with another worker.
+type Chunk<T> = Box<[OnceLock<T>]>;
+
+struct Slots<T> {
+    chunks: Box<[OnceLock<Chunk<T>>]>,
+    len: AtomicUsize,
+}
+
+impl<T> Slots<T> {
+    fn new() -> Self {
+        Self {
+            chunks: (0..CHUNKS).map(|_| OnceLock::new()).collect(),
+            len: AtomicUsize::new(0),
+        }
+    }
+
+    fn get(&self, i: usize) -> &T {
+        let chunk = self.chunks[i / CHUNK]
+            .get()
+            .expect("chunk is set before its indices are shared");
+        chunk[i % CHUNK]
+            .get()
+            .expect("slot is set before its index is shared")
+    }
+
+    fn push(&self, item: T) -> usize {
+        let i = self.len.fetch_add(1, Ordering::Relaxed);
+        self.store(i, item);
+        i
+    }
+
+    /// Stores `items` in consecutive slots and returns the first index.
+    fn extend(&self, items: Vec<T>) -> usize {
+        let base = self.len.fetch_add(items.len(), Ordering::Relaxed);
+        for (offset, item) in items.into_iter().enumerate() {
+            self.store(base + offset, item);
+        }
+        base
+    }
+
+    fn store(&self, i: usize, item: T) {
+        let chunk =
+            self.chunks[i / CHUNK].get_or_init(|| (0..CHUNK).map(|_| OnceLock::new()).collect());
+        assert!(chunk[i % CHUNK].set(item).is_ok(), "slot is written once");
+    }
+}
+
+/// The node store of one graph key. Every worker of one build shares it.
+pub(super) struct Shared {
+    /// Board key to node id. Node 0 is dead. A lock covers one lookup or one insert only.
+    shards: [Mutex<Table<usize>>; SHARDS],
+    nodes: Slots<[Range<usize>; 7]>,
+    edges: Slots<Edge>,
+    shapes: [Vec<u64>; 40],
+}
+
+impl Shared {
+    pub(super) fn new() -> Self {
+        let shared = Self {
+            shards: std::array::from_fn(|_| Mutex::new(Table::default())),
+            nodes: Slots::new(),
+            edges: Slots::new(),
+            shapes: shapes(),
+        };
+        shared.nodes.push(Default::default());
+        shared
+    }
+
+    fn shard(&self, key: u64) -> &Mutex<Table<usize>> {
+        &self.shards[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize]
+    }
+
+    fn lookup(&self, key: u64) -> Option<usize> {
+        self.shard(key)
+            .lock()
+            .expect("shard is not poisoned")
+            .get(&key)
+            .copied()
+    }
+
+    // Two workers can build the same board. Keep the first id. The other nodes stay unused.
+    fn insert(&self, key: u64, id: usize) -> usize {
+        *self
+            .shard(key)
+            .lock()
+            .expect("shard is not poisoned")
+            .entry(key)
+            .or_insert(id)
+    }
+}
+
+/// One store per graph key. Built once per search, then shared by every worker.
+pub(super) type Registry = Mutex<Table<Arc<Shared>>>;
+
+pub(super) fn shared_for(registry: &Registry, key: u64) -> Arc<Shared> {
+    let mut stores = registry.lock().expect("registry is not poisoned");
+    Arc::clone(stores.entry(key).or_insert_with(|| Arc::new(Shared::new())))
+}
+
 pub(super) struct Graph {
+    shared: Arc<Shared>,
     prefix: Vec<Piece>,
     start: usize,
-    boards: Table<usize>,
-    nodes: Vec<[Range<usize>; 7]>,
-    edges: Vec<Edge>,
     cover: Table<bool>,
-    shapes: [Vec<u64>; 40],
 }
 
 fn columns(bits: u64) -> u64 {
@@ -72,15 +177,12 @@ fn shapes() -> [Vec<u64>; 40] {
 }
 
 impl Graph {
-    pub(super) fn new(prefix: &[Piece], start: usize) -> Self {
+    pub(super) fn sharing(shared: Arc<Shared>, prefix: &[Piece], start: usize) -> Self {
         Self {
+            shared,
             prefix: prefix.to_vec(),
             start,
-            boards: Table::default(),
-            nodes: vec![Default::default()],
-            edges: Vec::new(),
             cover: Table::default(),
-            shapes: shapes(),
         }
     }
 
@@ -94,8 +196,8 @@ impl Graph {
         }
         let first = first(left);
         let mut answer = false;
-        for i in 0..self.shapes[first].len() {
-            let cells = self.shapes[first][i];
+        for i in 0..self.shared.shapes[first].len() {
+            let cells = self.shared.shapes[first][i];
             if left & cells == cells && self.covers(left ^ cells) {
                 answer = true;
                 break;
@@ -109,7 +211,7 @@ impl Graph {
     fn node(&mut self, board: Board<4>, placed: usize) -> usize {
         // A two-line PC resets the board but still uses five pieces.
         let key = board.bits() | ((placed as u64) << 40);
-        if let Some(&id) = self.boards.get(&key) {
+        if let Some(id) = self.shared.lookup(key) {
             return id;
         }
         let after_reset = placed >= 5 && board.bits().count_ones() < 20;
@@ -144,20 +246,18 @@ impl Graph {
                 }
             });
             if !found.is_empty() {
-                let start = self.edges.len();
-                self.edges.extend(found);
-                ranges[p as usize] = start..self.edges.len();
+                let len = found.len();
+                let start = self.shared.edges.extend(found);
+                ranges[p as usize] = start..start + len;
                 live = true;
             }
         }
         let id = if live {
-            self.nodes.push(ranges);
-            self.nodes.len() - 1
+            self.shared.nodes.push(ranges)
         } else {
             0
         };
-        self.boards.insert(key, id);
-        id
+        self.shared.insert(key, id)
     }
 
     pub(super) fn best(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Best> {
@@ -185,9 +285,11 @@ struct Search<'a> {
 
 impl Search<'_> {
     fn run(&mut self, id: usize, hold: Option<Piece>, pos: usize, state: State, acc: u32) {
+        let graph = self.graph;
         for take in takes(self.queue, pos, hold).into_iter().flatten() {
-            let range = &self.graph.nodes[id][take.piece as usize];
-            for edge in &self.graph.edges[range.clone()] {
+            let range = graph.shared.nodes.get(id)[take.piece as usize].clone();
+            for i in range {
+                let edge = graph.shared.edges.get(i);
                 let child = edge.child;
                 let (next, event) = state.apply(child.step.spin, child.lines, child.pc);
                 let acc = acc + event.score();
@@ -213,14 +315,17 @@ mod tests {
     use jade_core::piece::Piece;
     use jade_score::State;
 
+    use std::sync::Arc;
+
     use super::Graph;
+    use super::Shared;
     use crate::Queue;
     use crate::memo::Solver;
 
     #[test]
     fn two_line_pc_and_continuations_match_solver() {
         let board = Board::from_bits(0xff | 0xff << 10);
-        let mut graph = Graph::new(&[Piece::O, Piece::O], 4);
+        let mut graph = Graph::sharing(Arc::new(Shared::new()), &[Piece::O, Piece::O], 4);
         let mut solver = Solver::default();
         let state = State {
             b2b: true,

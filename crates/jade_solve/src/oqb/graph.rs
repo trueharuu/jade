@@ -1,3 +1,7 @@
+//! Live placements shared by OQB leaves with the same queue prefix.
+
+use std::ops::Range;
+
 use jade_core::board::Board;
 use jade_core::piece::MASK;
 use jade_core::piece::Piece;
@@ -11,12 +15,6 @@ use crate::memo::Table;
 use crate::memo::placements;
 use crate::takes;
 
-#[derive(Clone, Copy, Default)]
-struct Range {
-    start: usize,
-    end: usize,
-}
-
 struct Edge {
     child: Child,
     next: usize,
@@ -26,14 +24,14 @@ pub(super) struct Graph {
     prefix: Vec<Piece>,
     start: usize,
     boards: Table<usize>,
-    nodes: Vec<[Range; 7]>,
+    nodes: Vec<[Range<usize>; 7]>,
     edges: Vec<Edge>,
     cover: Table<bool>,
     shapes: [Vec<u64>; 40],
 }
 
 fn columns(bits: u64) -> u64 {
-    (bits | bits >> 10 | bits >> 20 | bits >> 30) & 1023
+    (bits | bits >> 10 | bits >> 20 | bits >> 30) & 0x3ff
 }
 
 // Cover the lowest hole in the leftmost column first. This keeps the frontier short.
@@ -42,43 +40,47 @@ fn first(bits: u64) -> usize {
     (bits & (0x4010_0401 << col)).trailing_zeros() as usize
 }
 
-impl Graph {
-    pub(super) fn new(prefix: &[Piece], start: usize) -> Self {
-        let mut shapes: [Vec<u64>; 40] = std::array::from_fn(|_| Vec::new());
-        // Rows between two parts of a piece can clear before it locks.
-        for rotations in MASK {
-            for mask in rotations {
-                let width = 64 - columns(mask).leading_zeros();
-                for rows in 1u32..16 {
-                    let mut rest = mask;
-                    let mut cells = 0;
-                    for r in 0..4 {
-                        if rows >> r & 1 != 0 {
-                            cells |= (rest & 1023) << (10 * r);
-                            rest >>= 10;
-                        }
+fn shapes() -> [Vec<u64>; 40] {
+    let mut shapes: [Vec<u64>; 40] = std::array::from_fn(|_| Vec::new());
+    // Rows between two parts of a piece can clear before it locks.
+    for rotations in MASK {
+        for mask in rotations {
+            let width = 64 - columns(mask).leading_zeros();
+            for rows in 1u32..16 {
+                let mut rest = mask;
+                let mut cells = 0;
+                for r in 0..4 {
+                    if rows >> r & 1 != 0 {
+                        cells |= (rest & 0x3ff) << (10 * r);
+                        rest >>= 10;
                     }
-                    if rest != 0 {
-                        continue;
-                    }
-                    for col in 0..=10 - width {
-                        let bits = cells << col;
-                        let list = &mut shapes[first(bits)];
-                        if !list.contains(&bits) {
-                            list.push(bits);
-                        }
+                }
+                if rest != 0 {
+                    continue;
+                }
+                for col in 0..=10 - width {
+                    let bits = cells << col;
+                    let list = &mut shapes[first(bits)];
+                    if !list.contains(&bits) {
+                        list.push(bits);
                     }
                 }
             }
         }
+    }
+    shapes
+}
+
+impl Graph {
+    pub(super) fn new(prefix: &[Piece], start: usize) -> Self {
         Self {
             prefix: prefix.to_vec(),
             start,
             boards: Table::default(),
-            nodes: vec![[Range::default(); 7]],
+            nodes: vec![Default::default()],
             edges: Vec::new(),
             cover: Table::default(),
-            shapes,
+            shapes: shapes(),
         }
     }
 
@@ -126,7 +128,7 @@ impl Graph {
         }
         // Hold can expose at most one extra piece.
         let limit = placed - self.start + 2;
-        let mut ranges = [Range::default(); 7];
+        let mut ranges: [Range<usize>; 7] = Default::default();
         let mut live = false;
         for p in Piece::ALL {
             if limit <= self.prefix.len() && !self.prefix[..limit].contains(&p) {
@@ -152,10 +154,7 @@ impl Graph {
             if !found.is_empty() {
                 let start = self.edges.len();
                 self.edges.extend(found);
-                ranges[p as usize] = Range {
-                    start,
-                    end: self.edges.len(),
-                };
+                ranges[p as usize] = start..self.edges.len();
                 live = true;
             }
         }
@@ -174,48 +173,43 @@ impl Graph {
         if id == 0 {
             return None;
         }
-        let mut best = None;
-        self.walk(
-            id,
+        let mut search = Search {
+            graph: self,
             queue,
-            None,
-            0,
-            state,
-            &mut Best {
-                score: 0,
-                steps: Path::default(),
-            },
-            &mut best,
-        );
-        best
+            best: None,
+            path: Path::default(),
+        };
+        search.run(id, None, 0, state, 0);
+        search.best
     }
+}
 
-    #[allow(clippy::too_many_arguments)]
-    fn walk(
-        &self,
-        id: usize,
-        queue: Queue,
-        hold: Option<Piece>,
-        pos: usize,
-        state: State,
-        path: &mut Best,
-        best: &mut Option<Best>,
-    ) {
-        for take in takes(queue, pos, hold).into_iter().flatten() {
-            let range = self.nodes[id][take.piece as usize];
-            for edge in &self.edges[range.start..range.end] {
+struct Search<'a> {
+    graph: &'a Graph,
+    queue: Queue,
+    best: Option<Best>,
+    path: Path,
+}
+
+impl Search<'_> {
+    fn run(&mut self, id: usize, hold: Option<Piece>, pos: usize, state: State, acc: u32) {
+        for take in takes(self.queue, pos, hold).into_iter().flatten() {
+            let range = &self.graph.nodes[id][take.piece as usize];
+            for edge in &self.graph.edges[range.clone()] {
                 let child = edge.child;
                 let (next, event) = state.apply(child.step.spin, child.lines, child.pc);
-                path.steps.push(child.step);
-                path.score += event.score();
-                if child.pc && best.is_none_or(|b| path.score > b.score) {
-                    *best = Some(*path);
+                let acc = acc + event.score();
+                self.path.push(child.step);
+                if child.pc && self.best.as_ref().is_none_or(|b| acc > b.score) {
+                    self.best = Some(Best {
+                        score: acc,
+                        steps: self.path,
+                    });
                 }
                 if edge.next != 0 {
-                    self.walk(edge.next, queue, take.hold, take.next, next, path, best);
+                    self.run(edge.next, take.hold, take.next, next, acc);
                 }
-                path.steps.len -= 1;
-                path.score -= event.score();
+                self.path.len -= 1;
             }
         }
     }
@@ -223,7 +217,12 @@ impl Graph {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use jade_core::board::Board;
+    use jade_core::piece::Piece;
+    use jade_score::State;
+
+    use super::Graph;
+    use crate::Queue;
     use crate::memo::Solver;
 
     #[test]

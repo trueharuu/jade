@@ -3,6 +3,7 @@ use jade_fumen::Fumen;
 use jade_solve::oqb::Bag;
 use jade_solve::oqb::Kind;
 use jade_solve::oqb::build;
+use jade_solve::oqb::json;
 
 fn field(text: &str) -> jade_core::board::Board<4> {
     let fumen: Fumen = text.parse().expect("valid fumen");
@@ -77,15 +78,16 @@ fn drawing_the_last_bag_piece_refills_it() {
 
 #[test]
 fn three_reveals_match_saved_tree() {
-    use Piece::{I, J, L, O, S, T, Z};
-    let tree = build(
-        field("v115@PhA8IeB8IeA8JeAgH"),
-        &[Z, J, I, T, L, O, I],
-        Bag::new(&[O, S, T, J, L, Z]),
-    )
-    .expect("tree builds");
-    assert_eq!(
-        jade_solve::oqb::json(&tree),
-        include_str!("../../../tree.json")
-    );
+    let known = [
+        Piece::Z,
+        Piece::J,
+        Piece::I,
+        Piece::T,
+        Piece::L,
+        Piece::O,
+        Piece::I,
+    ];
+    let bag = Bag::new(&[Piece::O, Piece::S, Piece::T, Piece::J, Piece::L, Piece::Z]);
+    let tree = build(field("v115@PhA8IeB8IeA8JeAgH"), &known, bag).expect("tree builds");
+    assert_eq!(json(&tree), include_str!("../../../tree.json"));
 }

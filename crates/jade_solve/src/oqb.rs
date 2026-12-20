@@ -15,6 +15,7 @@ use rayon::prelude::*;
 use self::graph::Graph;
 use crate::Best;
 use crate::Queue;
+use crate::Step;
 use crate::fumen::path_fumen;
 use crate::memo::Child;
 use crate::memo::Solver;
@@ -141,23 +142,30 @@ struct Candidate {
 }
 
 enum Choice {
-    Pc(Position, Best),
+    Pc {
+        at: Position,
+        best: Best,
+    },
     Terminal,
-    Branch(Position, crate::Step, Vec<Candidate>),
+    Branch {
+        at: Position,
+        step: Step,
+        children: Vec<Candidate>,
+    },
 }
 
 impl Candidate {
     fn encode(self) -> Result<Node, Error> {
         let kind = match self.kind {
             Choice::Terminal => Kind::Terminal,
-            Choice::Branch(at, step, children) => Kind::Branch {
+            Choice::Branch { at, step, children } => Kind::Branch {
                 fumen: path_fumen(at.board, at.filler, at.state, once(step))?.encode()?,
                 children: children
                     .into_iter()
                     .map(Self::encode)
                     .collect::<Result<_, _>>()?,
             },
-            Choice::Pc(at, best) => {
+            Choice::Pc { at, best } => {
                 let glued = path_fumen(at.board, at.filler, at.state, best.steps.iter().copied())?;
                 let labels: Vec<String> = glued
                     .pages
@@ -253,7 +261,11 @@ fn branch(
     Candidate {
         piece,
         value: total / count,
-        kind: Choice::Branch(at, mv.step, children),
+        kind: Choice::Branch {
+            at,
+            step: mv.step,
+            children,
+        },
     }
 }
 
@@ -269,7 +281,7 @@ fn leaf(worker: &mut Worker, at: Position, queue: &[Piece], piece: Option<Piece>
     Candidate {
         piece,
         value: f64::from(at.score + best.score),
-        kind: Choice::Pc(at, best),
+        kind: Choice::Pc { at, best },
     }
 }
 

@@ -3,6 +3,7 @@
 
 mod graph;
 
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::iter::once;
 
@@ -130,6 +131,31 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
 struct Worker {
     solver: Solver,
     graphs: Table<Graph>,
+    leaves: HashMap<LeafKey, Option<Best>>,
+}
+
+/// The full input of a leaf search. Equal keys give equal results.
+#[derive(PartialEq, Eq, Hash)]
+struct LeafKey {
+    board: u64,
+    state: State,
+    queue: [u8; TOTAL],
+    len: u8,
+}
+
+impl LeafKey {
+    fn new(at: Position, pieces: &[Piece]) -> Self {
+        let mut queue = [0; TOTAL];
+        for (slot, &p) in queue.iter_mut().zip(pieces) {
+            *slot = p as u8;
+        }
+        Self {
+            board: at.board.bits(),
+            state: at.state,
+            queue,
+            len: u8::try_from(pieces.len()).expect("a leaf queue holds at most TOTAL pieces"),
+        }
+    }
 }
 
 struct Candidate {
@@ -297,21 +323,28 @@ fn leaf(
     piece: Option<Piece>,
     goal: usize,
 ) -> Candidate {
-    let queue = Queue::new(pieces).expect("a leaf queue holds at most TOTAL pieces");
-    let result = if (GRAPH_MIN..=GRAPH_MAX).contains(&pieces.len()) {
-        // The graph's start is the piece count the leaf reaches. See `docs/oqb-graph-prefix.md`.
-        let start = goal - pieces.len();
-        let mut key = start as u64;
-        for &p in &pieces[..GRAPH_PREFIX] {
-            key = key << 3 | p as u64;
-        }
-        let graph = worker
-            .graphs
-            .entry(key)
-            .or_insert_with(|| Graph::new(&pieces[..GRAPH_PREFIX], start));
-        graph.best(at.board, queue, at.state)
+    let key = LeafKey::new(at, pieces);
+    let result = if let Some(&hit) = worker.leaves.get(&key) {
+        hit
     } else {
-        worker.solver.best(at.board, queue, at.state)
+        let queue = Queue::new(pieces).expect("a leaf queue holds at most TOTAL pieces");
+        let result = if (GRAPH_MIN..=GRAPH_MAX).contains(&pieces.len()) {
+            // The graph's start is the piece count the leaf reaches. See `docs/oqb-graph-prefix.md`.
+            let start = goal - pieces.len();
+            let mut graph_key = start as u64;
+            for &p in &pieces[..GRAPH_PREFIX] {
+                graph_key = graph_key << 3 | p as u64;
+            }
+            let graph = worker
+                .graphs
+                .entry(graph_key)
+                .or_insert_with(|| Graph::new(&pieces[..GRAPH_PREFIX], start));
+            graph.best(at.board, queue, at.state)
+        } else {
+            worker.solver.best(at.board, queue, at.state)
+        };
+        worker.leaves.insert(key, result);
+        result
     };
     let Some(best) = result else {
         return terminal(piece);

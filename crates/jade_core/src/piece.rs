@@ -11,7 +11,9 @@ pub enum Piece {
 }
 
 impl Piece {
-    pub const ALL: [Self; 7] = [
+    pub const NB: usize = 7;
+
+    pub const ALL: [Self; Self::NB] = [
         Self::T,
         Self::I,
         Self::J,

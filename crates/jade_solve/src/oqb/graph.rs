@@ -120,14 +120,6 @@ impl Shared {
     }
 }
 
-/// One store per graph key. Built once per search, then shared by every worker.
-pub(super) type Registry = Mutex<Table<Arc<Shared>>>;
-
-pub(super) fn shared_for(registry: &Registry, key: u64) -> Arc<Shared> {
-    let mut stores = registry.lock().expect("registry is not poisoned");
-    Arc::clone(stores.entry(key).or_insert_with(|| Arc::new(Shared::new())))
-}
-
 pub(super) struct Graph {
     shared: Arc<Shared>,
     prefix: Vec<Piece>,
@@ -209,19 +201,25 @@ impl Graph {
 
     // Node zero has no live edges. A PC edge can end there.
     fn node(&mut self, board: Board<4>, placed: usize) -> usize {
-        // A two-line PC resets the board but still uses five pieces.
-        let key = board.bits() | ((placed as u64) << 40);
+        let limit = placed - self.start + 2;
+        // The limit and the prefix tail hold every restriction below this node.
+        // A limit of four or more means no restriction.
+        let tail = if limit <= self.prefix.len() {
+            self.prefix.iter().fold(0, |code, &p| code << 3 | p as u64)
+        } else {
+            0
+        };
+        let key = board.bits() | (placed as u64) << 40 | (limit.min(4) as u64) << 44 | tail << 47;
         if let Some(id) = self.shared.lookup(key) {
             return id;
         }
+        // A two-line PC resets the board but still uses five pieces.
         let after_reset = placed >= 5 && board.bits().count_ones() < 20;
         let short = board.bits() <= Board::<4>::lines(2).bits()
             && self.covers(Board::<4>::lines(2).bits() ^ board.bits());
         if !short && (after_reset || !self.covers(Board::<4>::full().bits() ^ board.bits())) {
             return 0;
         }
-        // Hold can expose at most one extra piece.
-        let limit = placed - self.start + 2;
         let mut ranges: [Range<usize>; 7] = Default::default();
         let mut live = false;
         for p in Piece::ALL {

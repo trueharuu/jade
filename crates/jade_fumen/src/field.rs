@@ -1,5 +1,8 @@
 //! The 6-line field of a v115 page, and the cell codes the format stores.
 
+use std::hash::Hash;
+use std::hash::Hasher;
+
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 
@@ -19,7 +22,7 @@ const FIRST: usize = 170;
 const GARBAGE: usize = 230;
 
 /// Cell codes of the format. `as u8` gives the code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 pub enum Cell {
     #[default]
@@ -81,9 +84,23 @@ impl Cell {
 }
 
 /// The field. Index 0 is the top-left cell, as in the format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Field {
     cells: [Cell; CELLS],
+}
+
+impl Hash for Field {
+    /// Packs three bits per cell, 21 cells to a word. Writes one word per 21 cells, not one
+    /// write per cell.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        for chunk in self.cells.chunks(21) {
+            let word = chunk
+                .iter()
+                .enumerate()
+                .fold(0, |word, (i, &c)| word | (c as u64) << (3 * i));
+            state.write_u64(word);
+        }
+    }
 }
 
 impl Default for Field {

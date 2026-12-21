@@ -5,7 +5,6 @@ pub mod fumen;
 pub mod memo;
 pub mod oqb;
 pub mod reference;
-pub mod setups;
 pub mod tiling;
 
 use jade_core::piece::MASK;

@@ -11,12 +11,12 @@ use std::sync::Arc;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 use jade_fumen::Error;
+use jade_score::Event;
 use jade_score::State;
 use rayon::prelude::*;
 
 use self::graph::Graph;
-use self::graph::Registry;
-use self::graph::shared_for;
+use self::graph::Shared;
 use crate::Best;
 use crate::Queue;
 use crate::Step;
@@ -134,23 +134,23 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
     };
     let goal = if strict { TOTAL - 1 } else { TOTAL };
     let placed = field.bits().count_ones() as usize / 4;
-    let registry = Arc::new(Registry::default());
+    let shared = Arc::new(Shared::new());
     if known.len() + placed >= goal {
         return leaf(
-            &mut Worker::new(Arc::clone(&registry)),
+            &mut Worker::new(Arc::clone(&shared)),
             start,
             known,
             None,
             goal,
         )
-        .encode();
+        .encode(&mut Vec::new());
     }
     let roots = options(&mut Solver::default(), field, known);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
     let nodes = roots
         .into_par_iter()
         .map_init(
-            || Worker::new(Arc::clone(&registry)),
+            || Worker::new(Arc::clone(&shared)),
             |worker, (mv, after)| branch(worker, start, mv, &after, bag, None, goal),
         )
         .collect::<Vec<_>>();
@@ -158,23 +158,24 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
     for node in nodes {
         keep(&mut best, node);
     }
-    best.unwrap_or_else(|| terminal(None)).encode()
+    best.unwrap_or_else(|| terminal(None))
+        .encode(&mut Vec::new())
 }
 
 struct Worker {
     solver: Solver,
     graphs: Table<Graph>,
     leaves: HashMap<LeafKey, Option<Best>>,
-    registry: Arc<Registry>,
+    shared: Arc<Shared>,
 }
 
 impl Worker {
-    fn new(registry: Arc<Registry>) -> Self {
+    fn new(shared: Arc<Shared>) -> Self {
         Self {
             solver: Solver::default(),
             graphs: Table::default(),
             leaves: HashMap::new(),
-            registry,
+            shared,
         }
     }
 }
@@ -218,22 +219,32 @@ enum Choice {
     Branch {
         at: Position,
         step: Step,
+        event: Event,
         children: Vec<Candidate>,
     },
 }
 
 impl Candidate {
-    fn encode(self) -> Result<Node, Error> {
+    /// `setup` holds the events of the branch nodes above this node, root first.
+    fn encode(self, setup: &mut Vec<Event>) -> Result<Node, Error> {
         let kind = match self.kind {
             Choice::Terminal => Kind::Terminal,
-            Choice::Branch { at, step, children } => {
+            Choice::Branch {
+                at,
+                step,
+                event,
+                children,
+            } => {
+                let fumen = path_fumen(at.board, at.filler, at.state, once(step))?.encode()?;
+                setup.push(event);
                 let nodes = children
                     .into_iter()
-                    .map(Self::encode)
-                    .collect::<Result<Vec<_>, _>>()?;
+                    .map(|child| child.encode(setup))
+                    .collect::<Result<Vec<_>, _>>();
+                setup.pop();
                 Kind::Branch {
-                    fumen: path_fumen(at.board, at.filler, at.state, once(step))?.encode()?,
-                    children: merge_equal(nodes),
+                    fumen,
+                    children: merge_equal(nodes?),
                 }
             }
             Choice::Pc { at, best } => {
@@ -243,8 +254,14 @@ impl Candidate {
                     .iter()
                     .filter_map(|p| p.comment.clone())
                     .collect();
+                let prefix = if setup.is_empty() {
+                    String::new()
+                } else {
+                    let events: Vec<String> = setup.iter().map(Event::to_string).collect();
+                    format!("({}) ", events.join(","))
+                };
                 let mut one = glued.unglue()?;
-                one.pages[0].comment = Some(labels.join(","));
+                one.pages[0].comment = Some(format!("{prefix}{}", labels.join(",")));
                 Kind::Pc {
                     best,
                     fumen: one.encode()?,
@@ -376,6 +393,7 @@ fn branch(
         kind: Choice::Branch {
             at,
             step: mv.step,
+            event,
             children,
         },
     }
@@ -401,11 +419,7 @@ fn leaf(
                 graph_key = graph_key << 3 | p as u64;
             }
             let graph = worker.graphs.entry(graph_key).or_insert_with(|| {
-                Graph::sharing(
-                    shared_for(&worker.registry, graph_key),
-                    &pieces[..GRAPH_PREFIX],
-                    start,
-                )
+                Graph::sharing(Arc::clone(&worker.shared), &pieces[..GRAPH_PREFIX], start)
             });
             graph.best(at.board, queue, at.state)
         } else {

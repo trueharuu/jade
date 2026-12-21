@@ -8,7 +8,6 @@ use clap::Subcommand;
 use clap::ValueEnum;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
-use jade_fumen::Field;
 use jade_fumen::Fumen;
 use jade_score::State;
 use jade_solve::Queue;
@@ -19,7 +18,6 @@ use jade_solve::memo::Outcome;
 use jade_solve::oqb::Bag;
 use jade_solve::oqb::{self};
 use jade_solve::reference;
-use jade_solve::setups;
 
 #[derive(Parser)]
 struct Cli {
@@ -61,19 +59,6 @@ enum Command {
         /// Stop when only enough pieces to fill the field are known.
         #[arg(long)]
         strict: bool,
-    },
-    /// Every distinct setup that the pieces can build, one fumen per line. Any order; line
-    /// clears allowed.
-    Setups {
-        /// Pieces as a multiset, as for `score`. Repeats are allowed.
-        #[arg(short, long, value_parser = parse_queue)]
-        pattern: Queue,
-        /// A v115 fumen. Its first page's field is the start. Empty when absent.
-        #[arg(short, long, value_parser = parse_start)]
-        field: Option<Box<Field>>,
-        /// Use at most this many pieces. Defaults to all of them.
-        #[arg(short, long)]
-        n: Option<usize>,
     },
     /// Mean time per best-score call over every queue of a fixture.
     Bench {
@@ -165,34 +150,6 @@ fn parse_bag(text: &str) -> Result<Bag, String> {
     Ok(Bag::new(&pieces))
 }
 
-fn parse_start(text: &str) -> Result<Box<Field>, String> {
-    let fumen: Fumen = text.parse().map_err(|e: jade_fumen::Error| e.to_string())?;
-    let page = fumen.pages.first().ok_or("fumen has no pages")?;
-    Ok(Box::new(page.field))
-}
-
-/// One fumen per setup. `n` limits the piece count and defaults to every piece.
-fn print_setups(pattern: Queue, field: Option<Box<Field>>, n: Option<usize>) {
-    let pieces: Vec<Piece> = (0..pattern.len()).filter_map(|i| pattern.get(i)).collect();
-    let start = *field.unwrap_or_default();
-    let i = Instant::now();
-    let found = match setups::setups(start, &pieces, n.unwrap_or(pieces.len())) {
-        Ok(found) => found,
-        Err(e) => {
-            eprintln!("cannot build the setups: {e}");
-            return;
-        }
-    };
-    eprintln!("{} setups in {:?}", found.len(), i.elapsed());
-    for (_, seq) in found {
-        let fumen = Fumen::glue(start, &seq).expect("setup placements fit the field");
-        println!(
-            "{}",
-            fumen.encode().expect("setup placements fit the field")
-        );
-    }
-}
-
 fn parse_field(text: &str) -> Result<Board<4>, String> {
     let fumen: Fumen = text.parse().map_err(|e: jade_fumen::Error| e.to_string())?;
     let page = fumen.pages.first().ok_or("fumen has no pages")?;
@@ -255,7 +212,6 @@ fn main() {
                 None => println!("{json}"),
             }
         }
-        Command::Setups { pattern, field, n } => print_setups(pattern, field, n),
         Command::Bench {
             fixture,
             search,

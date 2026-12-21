@@ -242,7 +242,33 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: calc(var(--c) * 1.2);
+      width: calc(var(--c) * 4);
+      height: calc(var(--c) * 2.4);
+      margin: 0 auto;
+    }
+
+    .rv.multi {
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .rvrow {
+      display: flex;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    .rv.multi .b.mini {
+      zoom: 0.4;
+    }
+
+    .rvcell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      width: calc(var(--c) * 2);
+      height: var(--c);
     }
 
     .sc {
@@ -504,9 +530,17 @@
     })();
 
     // ---------- Cards ----------
+    // One fixed-size slot for any reveal set. Several pieces share the slot in a small grid.
+    // Rows of three, each centred. An incomplete last row stays centred.
+    const revealHTML = pieces => {
+      if (pieces.length === 1) return `<div class="rv">${pieceHTML(pieces[0])}</div>`;
+      const rows = [];
+      for (let i = 0; i < pieces.length; i += 3) rows.push(pieces.slice(i, i + 3));
+      return `<div class="rv multi">${rows.map(row => `<div class="rvrow">${row.map(p => `<span class="rvcell">${pieceHTML(p)}</span>`).join("")}</div>`).join("")}</div>`;
+    };
     const evClass = e => e === '0' ? 'z' : '';
     function cardHTML(n) {
-      const rv = n.r.length ? `<div class="rv">${n.r.map(pieceHTML).join("")}</div>` : "";
+      const rv = n.r.length ? revealHTML(n.r) : "";
       if (n.t === 2) return `${rv}<div class="x" title="no PC">✕</div>`;
       if (n.t === 0) {
         const pill = n.k.length ? `<span class="pill">${n.k.length}</span>` : '';

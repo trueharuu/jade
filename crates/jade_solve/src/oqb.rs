@@ -235,13 +235,13 @@ impl Candidate {
                 event,
                 children,
             } => {
-                let fumen = path_fumen(at.board, at.filler, at.state, once(step))?.encode()?;
                 setup.push(event);
                 let nodes = children
                     .into_iter()
                     .map(|child| child.encode(setup))
                     .collect::<Result<Vec<_>, _>>();
                 setup.pop();
+                let fumen = path_fumen(at.board, at.filler, at.state, once(step))?.encode()?;
                 Kind::Branch {
                     fumen,
                     children: merge_equal(nodes?),

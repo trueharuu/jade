@@ -12,6 +12,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 jade_core = { path = "../jade_core" }
 jade_fumen = { path = "../jade_fumen" }
 jade_nav = { path = "../jade_nav" }
+jade_pattern = { path = "../jade_pattern" }
 jade_score = { path = "../jade_score" }
 jade_solve = { path = "../jade_solve" }
 

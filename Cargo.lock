@@ -301,7 +301,7 @@ dependencies = [
  "ciborium",
  "clap",
  "criterion-plot",
- "itertools",
+ "itertools 0.13.0",
  "num-traits",
  "oorandom",
  "page_size",
@@ -321,7 +321,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea"
 dependencies = [
  "cast",
- "itertools",
+ "itertools 0.13.0",
 ]
 
 [[package]]
@@ -541,6 +541,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "itertools"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+dependencies = [
+ "either",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -565,6 +574,7 @@ dependencies = [
  "jade_core",
  "jade_fumen",
  "jade_nav",
+ "jade_pattern",
  "jade_score",
  "jade_solve",
 ]
@@ -596,6 +606,14 @@ dependencies = [
 name = "jade_nav"
 version = "0.1.0"
 dependencies = [
+ "jade_core",
+]
+
+[[package]]
+name = "jade_pattern"
+version = "0.1.0"
+dependencies = [
+ "itertools 0.15.0",
  "jade_core",
 ]
 

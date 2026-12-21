@@ -9,10 +9,14 @@ use clap::ValueEnum;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 use jade_fumen::Fumen;
+use jade_pattern::MAX_LEN;
+use jade_pattern::Pattern;
+use jade_pattern::condense;
 use jade_score::State;
 use jade_solve::Queue;
 use jade_solve::fixture;
 use jade_solve::fumen::score_fumen;
+use jade_solve::mean::score_queues;
 use jade_solve::memo;
 use jade_solve::memo::Outcome;
 use jade_solve::oqb::Bag;
@@ -27,20 +31,24 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// The best path that ends in a PC, on a 4-line board with hold and T-spins.
+    /// The best path that ends in a PC, on a 4-line board with hold and T-spins. A pattern with
+    /// more than one queue gives the mean score over its queues. See `docs/pattern.md`.
     Score {
-        /// Pieces in order, from T I J L O S Z. For example `TIJLO`. Hold starts empty; put a
-        /// held piece first.
-        #[arg(short, long, value_parser = parse_queue)]
-        pattern: Queue,
+        /// Pattern of queues, as in `docs/pattern.md`. For example `TIJLO` or `T*p4`. Hold starts
+        /// empty; put a held piece first.
+        #[arg(short, long, value_parser = parse_pattern)]
+        pattern: Pattern,
         /// A v115 fumen. Its first page's field is the board. Empty when absent.
         #[arg(short, long, value_parser = parse_field)]
         field: Option<Board<4>>,
-        /// Without a PC, return the best partial path. See `docs/partial.md`.
+        /// Without a PC, return the best partial path. See `docs/partial.md`. One queue only.
         #[arg(short = 'P', long)]
         partial: bool,
         #[arg(long, value_enum, default_value_t = Search::Memo)]
         search: Search,
+        /// The least PC rate for a mean score. Queues that fail count as 0. Mean score only.
+        #[arg(long)]
+        cutoff: Option<f64>,
     },
     /// The OQB tree: reveals until the known pieces can PC. See `docs/oqb-tree.md`.
     Oqb {
@@ -60,6 +68,11 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// Pattern tools. See `docs/pattern.md` and `docs/condense.md`.
+    Pattern {
+        #[command(subcommand)]
+        command: PatternCommand,
+    },
     /// Mean time per best-score call over every queue of a fixture.
     Bench {
         #[arg(long, value_enum, default_value_t = Fixture::Jigsaw)]
@@ -72,6 +85,25 @@ enum Command {
         /// Passes over all queues.
         #[arg(long, default_value_t = 10)]
         rounds: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum PatternCommand {
+    /// Every queue of the pattern, one per line.
+    Expand {
+        #[arg(value_parser = parse_pattern)]
+        pattern: Pattern,
+    },
+    /// The number of queues of the pattern.
+    Count {
+        #[arg(value_parser = parse_pattern)]
+        pattern: Pattern,
+    },
+    /// The smallest pattern whose expansion is exactly the queues, such as `TIJ`.
+    Condense {
+        #[arg(value_parser = parse_pieces)]
+        queues: Vec<Vec<Piece>>,
     },
 }
 
@@ -126,6 +158,19 @@ impl Search {
     }
 }
 
+fn parse_pattern(text: &str) -> Result<Pattern, String> {
+    Pattern::parse(text).map_err(|e| e.to_string())
+}
+
+/// Every queue of `pattern`. `Pattern::parse` keeps each queue within `Queue::CAP`.
+fn pattern_queues(pattern: &Pattern) -> Vec<Queue> {
+    pattern
+        .expand()
+        .iter()
+        .map(|pieces| Queue::new(pieces).expect("pattern parse checks the queue length"))
+        .collect()
+}
+
 fn parse_queue(text: &str) -> Result<Queue, String> {
     let pieces = parse_pieces(text)?;
     Queue::new(&pieces).ok_or_else(|| format!("more than {} pieces", Queue::CAP))
@@ -158,28 +203,99 @@ fn parse_field(text: &str) -> Result<Board<4>, String> {
         .map_err(|e: jade_fumen::Error| e.to_string())
 }
 
+/// One queue prints its best path as a fumen. More queues print a fumen for each group of
+/// queues with the same events, then the PC rate and mean score.
+#[allow(clippy::cast_precision_loss)]
+fn score(
+    pattern: &Pattern,
+    field: Option<Board<4>>,
+    search: Search,
+    partial: bool,
+    cutoff: Option<f64>,
+) {
+    let board = field.unwrap_or(Board::empty());
+    let queues = pattern_queues(pattern);
+
+    if queues.len() != 1 || cutoff.is_some() {
+        if partial || matches!(search, Search::Reference) {
+            eprintln!("error: --partial and --search reference need one queue");
+            std::process::exit(2);
+        }
+        let i = Instant::now();
+        let scored = score_queues(&mut memo::Solver::default(), board, &queues, cutoff);
+        eprintln!("{:?}", i.elapsed());
+        let Some(scored) = scored else {
+            println!("below cutoff");
+            return;
+        };
+        let total = scored.mean.queues;
+        println!("n\td\tp\tscore\tevent list\tqueue list");
+        for group in &scored.groups {
+            let n = group.queues.len();
+            let queues: Vec<String> = group
+                .queues
+                .iter()
+                .map(|q| {
+                    (0..q.len())
+                        .filter_map(|i| q.get(i))
+                        .map(|p| format!("{p:?}"))
+                        .collect::<Vec<_>>()
+                        .concat()
+                })
+                .collect();
+            println!(
+                "{n}\t{total}\t{:.6}\t{}\t{}\t{}",
+                n as f64 / total as f64,
+                group.best.score,
+                group.events.join(", "),
+                queues.join(" "),
+            );
+        }
+        return;
+    }
+
+    let i = Instant::now();
+    let outcome = search.run(&mut memo::Solver::default(), board, queues[0], partial);
+    eprintln!("{:?}", i.elapsed());
+
+    let Some(Outcome::Pc(best) | Outcome::Partial(best)) = outcome else {
+        eprintln!("no solve");
+        return;
+    };
+
+    let fumen = score_fumen(board, State::default(), &best).expect("solver paths fit the field");
+    println!("{}", fumen.encode().expect("solver paths fit the field"));
+}
+
+fn pattern_command(command: PatternCommand) {
+    match command {
+        PatternCommand::Expand { pattern } => {
+            for queue in pattern.expand() {
+                let pieces: Vec<String> = queue.iter().map(|p| format!("{p:?}")).collect();
+                println!("{}", pieces.concat());
+            }
+        }
+        PatternCommand::Count { pattern } => println!("{}", pattern.expand().len()),
+        PatternCommand::Condense { queues } => {
+            let Some(pattern) = condense(&queues) else {
+                eprintln!("cannot condense: no queues, or a queue over {MAX_LEN} pieces");
+                std::process::exit(2);
+            };
+            println!("{pattern}");
+        }
+    }
+}
+
 fn main() {
     match Cli::parse().command {
         Command::Score {
-            pattern: queue,
+            pattern,
             field,
             search,
             partial,
-        } => {
-            let board = field.unwrap_or(Board::empty());
-            let i = Instant::now();
-            let outcome = search.run(&mut memo::Solver::default(), board, queue, partial);
-            eprintln!("{:?}", i.elapsed());
-
-            let Some(Outcome::Pc(best) | Outcome::Partial(best)) = outcome else {
-                eprintln!("no solve");
-                return;
-            };
-
-            let fumen =
-                score_fumen(board, State::default(), &best).expect("solver paths fit the field");
-            println!("{}", fumen.encode().expect("solver paths fit the field"));
-        }
+            cutoff,
+        } => score(&pattern, field, search, partial, cutoff),
+        Command::Pattern { command } => pattern_command(command),
         Command::Oqb {
             known,
             field,

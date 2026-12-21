@@ -2,6 +2,7 @@
 
 pub mod fixture;
 pub mod fumen;
+pub mod mean;
 pub mod memo;
 pub mod oqb;
 pub mod reference;

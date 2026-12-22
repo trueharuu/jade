@@ -636,6 +636,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "jade_sheet"
+version = "0.1.0"
+dependencies = [
+ "jade_core",
+ "jade_fumen",
+ "jade_pattern",
+ "jade_solve",
+]
+
+[[package]]
 name = "jade_solve"
 version = "0.1.0"
 dependencies = [

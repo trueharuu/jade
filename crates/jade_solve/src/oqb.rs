@@ -3,6 +3,7 @@
 
 mod graph;
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::iter::once;
@@ -11,6 +12,7 @@ use std::sync::Arc;
 use jade_core::board::Board;
 use jade_core::piece::Piece;
 use jade_fumen::Error;
+use jade_fumen::Fumen;
 use jade_score::Event;
 use jade_score::State;
 use rayon::prelude::*;
@@ -88,7 +90,13 @@ impl From<Option<Piece>> for Pieces {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// The best PC path from the node. `fumen` is the unglued board. Its comment lists the labels.
-    Pc { best: Best, fumen: String },
+    /// `setup` holds the branch events above the path. `events` holds the labels of the path.
+    Pc {
+        best: Best,
+        fumen: String,
+        setup: Vec<String>,
+        events: Vec<String>,
+    },
     /// No PC path from the node. Its value is 0.
     Terminal,
     /// The best move for the front queue piece. `fumen` has one page for that move. Each child
@@ -254,17 +262,19 @@ impl Candidate {
                     .iter()
                     .filter_map(|p| p.comment.clone())
                     .collect();
+                let setup_events: Vec<String> = setup.iter().map(Event::to_string).collect();
                 let prefix = if setup.is_empty() {
                     String::new()
                 } else {
-                    let events: Vec<String> = setup.iter().map(Event::to_string).collect();
-                    format!("({}) ", events.join(","))
+                    format!("({}) ", setup_events.join(","))
                 };
                 let mut one = glued.unglue()?;
                 one.pages[0].comment = Some(format!("{prefix}{}", labels.join(",")));
                 Kind::Pc {
                     best,
                     fumen: one.encode()?,
+                    setup: setup_events,
+                    events: labels,
                 }
             }
         };
@@ -459,7 +469,7 @@ fn write_node(node: &Node, out: &mut String) {
     out.push(']');
     write!(out, ",\"value\":{}", node.value).expect("writing to a String");
     match &node.kind {
-        Kind::Pc { best, fumen } => write!(
+        Kind::Pc { best, fumen, .. } => write!(
             out,
             ",\"kind\":\"pc\",\"score\":{},\"fumen\":\"{fumen}\"",
             best.score
@@ -482,6 +492,121 @@ fn write_node(node: &Node, out: &mut String) {
         }
     }
     out.push('}');
+}
+
+/// A leaf of the tree, with the reveal sets on its path, root first.
+pub struct TreeLeaf<'a> {
+    pub reveals: Vec<Pieces>,
+    pub kind: &'a Kind,
+}
+
+/// Every leaf of the tree. A leaf is a `Pc` or `Terminal` node.
+#[must_use]
+pub fn tree_leaves(node: &Node) -> Vec<TreeLeaf<'_>> {
+    let mut out = Vec::new();
+    walk_leaves(node, &mut Vec::new(), &mut out);
+    out
+}
+
+fn walk_leaves<'a>(node: &'a Node, reveals: &mut Vec<Pieces>, out: &mut Vec<TreeLeaf<'a>>) {
+    match &node.kind {
+        Kind::Branch { children, .. } => {
+            for child in children {
+                reveals.push(child.piece);
+                walk_leaves(child, reveals, out);
+                reveals.pop();
+            }
+        }
+        kind => out.push(TreeLeaf {
+            reveals: reveals.clone(),
+            kind,
+        }),
+    }
+}
+
+/// Leaves that share a scoring event list. One case per event list.
+pub struct Case {
+    /// The reveal orders of the case, one queue each.
+    pub orders: Vec<String>,
+    pub score: u32,
+    /// The branch events in parentheses, then the path labels. Empty for a leaf without a PC.
+    pub events: String,
+    /// The path fumen without page comments. Empty for a leaf without a PC.
+    pub fumen: String,
+}
+
+/// The cases of the tree, highest score first, and the number of reveal orders.
+#[must_use]
+pub fn cases(node: &Node) -> (usize, Vec<Case>) {
+    type Key<'a> = Option<(&'a [String], &'a [String])>;
+    let mut groups: BTreeMap<Key, (u32, &str, Vec<String>)> = BTreeMap::new();
+    let mut total = 0;
+    for leaf in tree_leaves(node) {
+        let orders = reveal_orders(&leaf.reveals);
+        total += orders.len();
+        let (key, score, fumen) = match leaf.kind {
+            Kind::Pc {
+                best,
+                fumen,
+                setup,
+                events,
+            } => (
+                Some((setup.as_slice(), events.as_slice())),
+                best.score,
+                fumen.as_str(),
+            ),
+            _ => (None, 0, ""),
+        };
+        groups
+            .entry(key)
+            .or_insert((score, fumen, Vec::new()))
+            .2
+            .extend(orders);
+    }
+    let mut cases: Vec<Case> = groups
+        .into_iter()
+        .map(|(key, (score, fumen, orders))| Case {
+            orders,
+            score,
+            events: event_text(key),
+            fumen: without_comments(fumen),
+        })
+        .collect();
+    cases.sort_by_key(|case| std::cmp::Reverse(case.score));
+    (total, cases)
+}
+
+fn event_text(key: Option<(&[String], &[String])>) -> String {
+    let Some((setup, events)) = key else {
+        return String::new();
+    };
+    let setup = if setup.is_empty() {
+        String::new()
+    } else {
+        format!("({}) ", setup.join(", "))
+    };
+    format!("{setup}{}", events.join(", "))
+}
+
+fn without_comments(fumen: &str) -> String {
+    if fumen.is_empty() {
+        return String::new();
+    }
+    let mut fumen: Fumen = fumen.parse().expect("leaf fumens parse");
+    for page in &mut fumen.pages {
+        page.comment = None;
+    }
+    fumen.encode().expect("leaf fumens encode")
+}
+
+/// Every reveal sequence through the sets, root first.
+fn reveal_orders(reveals: &[Pieces]) -> Vec<String> {
+    reveals.iter().fold(vec![String::new()], |prefixes, set| {
+        prefixes
+            .iter()
+            .flat_map(|prefix| set.iter().map(move |piece| format!("{prefix}{piece:?}")))
+            .collect()
+    })
 }
 
 /// One leaf of the search: the board, state and queue that `leaf` solves.

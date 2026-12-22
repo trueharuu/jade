@@ -32,6 +32,34 @@ enum Segment {
     Choose(Box<Self>, usize),
     /// `A!`: every ordering of the pieces of `A`.
     All(Box<Self>),
+    /// `A{cond}`: the expansions of `A` that satisfy `cond`.
+    Filter(Box<Self>, Condition),
+}
+
+/// A test on one queue. See `docs/pattern.md`.
+#[derive(Clone, PartialEq, Debug)]
+enum Condition {
+    And(Vec<Self>),
+    Or(Vec<Self>),
+    Not(Box<Self>),
+    /// `X<op>Y`: an occurrence of `X` and one of `Y` compare under `op`.
+    Order(Box<Pattern>, Box<Pattern>, Comparator),
+    /// `X<op>n`: the number of non-overlapping occurrences of `X` compares with `n`.
+    Count(Box<Pattern>, usize, Comparator),
+    /// `X?`: `X` occurs.
+    Exists(Box<Pattern>),
+    /// `X@<op>n`: an occurrence of `X` starts at an index that compares with `n`.
+    Position(Box<Pattern>, usize, Comparator),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Comparator {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
 }
 
 /// A pattern that cannot be read.
@@ -106,7 +134,57 @@ impl Display for Segment {
             Self::Permute(inner, n) => write!(f, "{}p{n}", Atom(inner)),
             Self::Choose(inner, n) => write!(f, "{}c{n}", Atom(inner)),
             Self::All(inner) => write!(f, "{}!", Atom(inner)),
+            Self::Filter(inner, condition) => write!(f, "{}{{{condition}}}", Atom(inner)),
         }
+    }
+}
+
+impl Display for Condition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::And(parts) => {
+                for (i, part) in parts.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, "&")?;
+                    }
+                    if matches!(part, Self::Or(_)) {
+                        write!(f, "({part})")?;
+                    } else {
+                        write!(f, "{part}")?;
+                    }
+                }
+                Ok(())
+            }
+            Self::Or(parts) => {
+                let parts: Vec<String> = parts.iter().map(ToString::to_string).collect();
+                write!(f, "{}", parts.join("|"))
+            }
+            Self::Not(condition) => match **condition {
+                Self::And(_) | Self::Or(_) => write!(f, "!({condition})"),
+                _ => write!(f, "!{condition}"),
+            },
+            Self::Order(a, b, comparator) => {
+                write!(f, "{a}{}{b}", comparator_symbol(*comparator))
+            }
+            Self::Count(a, n, comparator) => {
+                write!(f, "{a}{}{n}", comparator_symbol(*comparator))
+            }
+            Self::Exists(a) => write!(f, "{a}?"),
+            Self::Position(a, n, comparator) => {
+                write!(f, "{a}@{}{n}", comparator_symbol(*comparator))
+            }
+        }
+    }
+}
+
+const fn comparator_symbol(comparator: Comparator) -> &'static str {
+    match comparator {
+        Comparator::Eq => "==",
+        Comparator::Ne => "!=",
+        Comparator::Lt => "<",
+        Comparator::Le => "<=",
+        Comparator::Gt => ">",
+        Comparator::Ge => ">=",
     }
 }
 
@@ -115,11 +193,10 @@ struct Atom<'a>(&'a Segment);
 
 impl Display for Atom<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Postfix operators apply left to right, so only a sequence needs a group.
         match self.0 {
-            Segment::Single(_) | Segment::Wildcard | Segment::Bag(_) | Segment::Except(_) => {
-                write!(f, "{}", self.0)
-            }
-            _ => write!(f, "({})", self.0),
+            Segment::Sequence(_) => write!(f, "({})", self.0),
+            _ => write!(f, "{}", self.0),
         }
     }
 }
@@ -187,6 +264,11 @@ impl Segment {
                 let len = pieces.len();
                 pieces.into_iter().permutations(len).collect()
             }
+            Self::Filter(inner, condition) => inner
+                .expand()
+                .into_iter()
+                .filter(|queue| condition.evaluate(queue))
+                .collect(),
         }
     }
 
@@ -201,6 +283,7 @@ impl Segment {
             Self::Bag(items) => items.iter().map(Self::max_len).max().unwrap_or(0),
             Self::Permute(inner, n) | Self::Choose(inner, n) => largest_sum(inner, *n),
             Self::All(inner) => inner.expand().iter().map(Vec::len).sum(),
+            Self::Filter(inner, _) => inner.max_len(),
         }
     }
 }
@@ -217,6 +300,10 @@ impl Parser {
 
     fn peek(&self) -> Option<char> {
         self.chars.get(self.pos).copied()
+    }
+
+    fn peek_next(&self) -> Option<char> {
+        self.chars.get(self.pos + 1).copied()
     }
 
     fn eat(&mut self, c: char) -> bool {
@@ -299,10 +386,24 @@ impl Parser {
         let mut terms = vec![self.parse_term()?];
         loop {
             self.skip_ws();
-            if self
-                .peek()
-                .is_none_or(|c| matches!(c, ';' | '\n' | ',' | ']' | ')'))
-            {
+            if self.peek().is_none_or(|c| {
+                matches!(
+                    c,
+                    ';' | '\n'
+                        | ','
+                        | ']'
+                        | ')'
+                        | '}'
+                        | '&'
+                        | '|'
+                        | '<'
+                        | '>'
+                        | '='
+                        | '!'
+                        | '?'
+                        | '@'
+                )
+            }) {
                 break;
             }
             terms.push(self.parse_term()?);
@@ -324,9 +425,17 @@ impl Parser {
                     self.pos += 1;
                     Segment::Choose(Box::new(segment), self.digits()?)
                 }
-                Some('!') => {
+                // `!=` starts a comparison inside a condition, not the `All` postfix.
+                Some('!') if self.peek_next() != Some('=') => {
                     self.pos += 1;
                     Segment::All(Box::new(segment))
+                }
+                Some('{') => {
+                    self.pos += 1;
+                    let condition = self.parse_condition()?;
+                    self.skip_ws();
+                    self.expect('}')?;
+                    Segment::Filter(Box::new(segment), condition)
                 }
                 _ => return Ok(segment),
             };
@@ -359,6 +468,90 @@ impl Parser {
         }
     }
 
+    /// `|` joins `and` terms. It binds the least.
+    fn parse_condition(&mut self) -> Result<Condition, ParseError> {
+        let mut parts = vec![self.parse_and_term()?];
+        loop {
+            self.skip_ws();
+            if !self.eat('|') {
+                break;
+            }
+            parts.push(self.parse_and_term()?);
+        }
+        Ok(if parts.len() == 1 {
+            parts.swap_remove(0)
+        } else {
+            Condition::Or(parts)
+        })
+    }
+
+    fn parse_and_term(&mut self) -> Result<Condition, ParseError> {
+        let mut parts = vec![self.parse_unary()?];
+        loop {
+            self.skip_ws();
+            if !self.eat('&') {
+                break;
+            }
+            parts.push(self.parse_unary()?);
+        }
+        Ok(if parts.len() == 1 {
+            parts.swap_remove(0)
+        } else {
+            Condition::And(parts)
+        })
+    }
+
+    fn parse_unary(&mut self) -> Result<Condition, ParseError> {
+        self.skip_ws();
+        if self.eat('!') {
+            return Ok(Condition::Not(Box::new(self.parse_unary()?)));
+        }
+        if self.eat('(') {
+            let inner = self.parse_condition()?;
+            self.skip_ws();
+            self.expect(')')?;
+            return Ok(inner);
+        }
+        self.parse_comparison()
+    }
+
+    fn parse_comparison(&mut self) -> Result<Condition, ParseError> {
+        let lhs = Box::new(Pattern(vec![self.parse_concatenation()?]));
+        self.skip_ws();
+        if self.eat('?') {
+            return Ok(Condition::Exists(lhs));
+        }
+        if self.eat('@') {
+            let comparator = self.parse_relop()?;
+            self.skip_ws();
+            let n = self.digits()?;
+            return Ok(Condition::Position(lhs, n, comparator));
+        }
+        let comparator = self.parse_relop()?;
+        self.skip_ws();
+        if self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            let n = self.digits()?;
+            return Ok(Condition::Count(lhs, n, comparator));
+        }
+        let rhs = Box::new(Pattern(vec![self.parse_concatenation()?]));
+        Ok(Condition::Order(lhs, rhs, comparator))
+    }
+
+    fn parse_relop(&mut self) -> Result<Comparator, ParseError> {
+        self.skip_ws();
+        let (comparator, len) = match (self.peek(), self.peek_next()) {
+            (Some('='), Some('=')) => (Comparator::Eq, 2),
+            (Some('!'), Some('=')) => (Comparator::Ne, 2),
+            (Some('<'), Some('=')) => (Comparator::Le, 2),
+            (Some('>'), Some('=')) => (Comparator::Ge, 2),
+            (Some('<'), _) => (Comparator::Lt, 1),
+            (Some('>'), _) => (Comparator::Gt, 1),
+            _ => return self.error("expected a comparison operator"),
+        };
+        self.pos += len;
+        Ok(comparator)
+    }
+
     fn parse_bag(&mut self) -> Result<Segment, ParseError> {
         self.expect('[')?;
         let except = self.eat('^');
@@ -380,6 +573,99 @@ impl Parser {
             Segment::Bag(items)
         })
     }
+}
+
+impl Condition {
+    fn evaluate(&self, pieces: &[Piece]) -> bool {
+        match self {
+            Self::And(parts) => parts.iter().all(|c| c.evaluate(pieces)),
+            Self::Or(parts) => parts.iter().any(|c| c.evaluate(pieces)),
+            Self::Not(condition) => !condition.evaluate(pieces),
+            Self::Order(a, b, comparator) => {
+                let aw = occurrences(a, pieces);
+                let bw = occurrences(b, pieces);
+                if aw.is_empty() || bw.is_empty() {
+                    return false;
+                }
+                match comparator {
+                    Comparator::Eq => aw.iter().any(|wa| bw.contains(wa)),
+                    Comparator::Ne => !aw.iter().any(|wa| bw.contains(wa)),
+                    Comparator::Lt | Comparator::Le => {
+                        aw.iter().any(|wa| bw.iter().any(|wb| wa.1 <= wb.0))
+                    }
+                    Comparator::Gt | Comparator::Ge => {
+                        bw.iter().any(|wb| aw.iter().any(|wa| wb.1 <= wa.0))
+                    }
+                }
+            }
+            Self::Count(a, n, comparator) => compare(count_occurrences(a, pieces), *n, *comparator),
+            Self::Exists(a) => count_occurrences(a, pieces) > 0,
+            Self::Position(a, n, comparator) => occurrences(a, pieces)
+                .iter()
+                .any(|(start, _)| compare(*start, *n, *comparator)),
+        }
+    }
+}
+
+fn compare(value: usize, n: usize, comparator: Comparator) -> bool {
+    match comparator {
+        Comparator::Eq => value == n,
+        Comparator::Ne => value != n,
+        Comparator::Lt => value < n,
+        Comparator::Le => value <= n,
+        Comparator::Gt => value > n,
+        Comparator::Ge => value >= n,
+    }
+}
+
+/// The end index of the longest expansion of `pattern` that matches at `start`, if any.
+fn longest_match_end(pattern: &Pattern, pieces: &[Piece], start: usize) -> Option<usize> {
+    pattern
+        .expand()
+        .iter()
+        .filter(|expansion| {
+            !expansion.is_empty()
+                && start + expansion.len() <= pieces.len()
+                && pieces[start..start + expansion.len()] == expansion[..]
+        })
+        .map(|expansion| start + expansion.len())
+        .max()
+}
+
+/// Every `(start, end)` window of `pieces` matched by some expansion of `pattern`.
+fn occurrences(pattern: &Pattern, pieces: &[Piece]) -> Vec<(usize, usize)> {
+    let mut result = Vec::new();
+    for expansion in pattern.expand() {
+        let len = expansion.len();
+        if len == 0 || len > pieces.len() {
+            continue;
+        }
+        for start in 0..=(pieces.len() - len) {
+            if pieces[start..start + len] == expansion[..] {
+                result.push((start, start + len));
+            }
+        }
+    }
+    result.sort_unstable();
+    result.dedup();
+    result
+}
+
+/// The number of non-overlapping matches of `pattern`, counted left to right.
+/// At each position the longest match is taken.
+fn count_occurrences(pattern: &Pattern, pieces: &[Piece]) -> usize {
+    let mut count = 0;
+    let mut pos = 0;
+    while pos < pieces.len() {
+        match longest_match_end(pattern, pieces, pos) {
+            Some(end) => {
+                count += 1;
+                pos = end;
+            }
+            None => pos += 1,
+        }
+    }
+    count
 }
 
 /// The sum of the `n` longest expansions of `segment`. A `Permute` or `Choose` joins `n` of them.
@@ -469,11 +755,28 @@ mod tests {
             "T;I",
             "(TI)[JL]",
             "[JLO]!*p4",
+            "*p2{T?&I?}",
+            "*p2{!(T?|I?)}",
+            "*p3{T<I}",
+            "*p3{T!=I}",
+            "*p2{T@<=1}",
+            "*p2{T==1}",
         ] {
             let pattern = Pattern::parse(src).expect("pattern parses");
             let again = Pattern::parse(&pattern.to_string()).expect("display parses");
             assert_eq!(again.expand(), pattern.expand(), "{src} changed");
         }
+    }
+
+    #[test]
+    fn filters_count_queues() {
+        assert_eq!(expand("*p2{T?}").len(), 12);
+        assert_eq!(expand("*p2{T?&I?}").len(), 2);
+        assert_eq!(expand("*p2{!T?}").len(), 30);
+        assert_eq!(expand("*p2{T@==0}").len(), 6);
+        assert_eq!(expand("*p2{T==1}").len(), 12);
+        assert_eq!(expand("*p3{T<I}").len(), 15);
+        assert_eq!(expand("*p3{T!=I}").len(), 30);
     }
 
     #[test]

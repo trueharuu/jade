@@ -68,6 +68,21 @@ enum Command {
         #[arg(long)]
         strict: bool,
     },
+    /// The scoring events of each OQB leaf, grouped by event list. Same arguments as `oqb`.
+    Leaves {
+        /// Known pieces in order, as for `score`.
+        #[arg(short = 'p', long = "pattern", value_parser = parse_queue)]
+        known: Queue,
+        /// A v115 fumen. Its first page's field is the board. Empty when absent.
+        #[arg(short, long, value_parser = parse_field)]
+        field: Option<Board<4>>,
+        /// Pieces the next reveal can be. A bag refills to all seven when empty.
+        #[arg(short, long, value_parser = parse_bag, default_value = "TIJLOSZ")]
+        bag: Bag,
+        /// Stop when only enough pieces to fill the field are known.
+        #[arg(long)]
+        strict: bool,
+    },
     /// Pattern tools. See `docs/pattern.md` and `docs/condense.md`.
     Pattern {
         #[command(subcommand)]
@@ -100,10 +115,10 @@ enum PatternCommand {
         #[arg(value_parser = parse_pattern)]
         pattern: Pattern,
     },
-    /// The smallest pattern whose expansion is exactly the queues, such as `TIJ`.
+    /// The smallest pattern whose expansion is exactly the queues of the pattern.
     Condense {
-        #[arg(value_parser = parse_pieces)]
-        queues: Vec<Vec<Piece>>,
+        #[arg(value_parser = parse_pattern)]
+        pattern: Pattern,
     },
 }
 
@@ -200,6 +215,7 @@ fn parse_field(text: &str) -> Result<Board<4>, String> {
     let page = fumen.pages.first().ok_or("fumen has no pages")?;
     page.field
         .board::<4>()
+        .map(Board::clearshift)
         .map_err(|e: jade_fumen::Error| e.to_string())
 }
 
@@ -248,7 +264,7 @@ fn score(
                 n as f64 / total as f64,
                 group.best.score,
                 group.events.join(", "),
-                queues.join(" "),
+                queues.join(";"),
             );
         }
         return;
@@ -267,6 +283,44 @@ fn score(
     println!("{}", fumen.encode().expect("solver paths fit the field"));
 }
 
+/// Builds the OQB tree. Prints the reason and returns `None` when it fails.
+fn oqb_tree(known: &Queue, field: Option<Board<4>>, bag: Bag, strict: bool) -> Option<oqb::Node> {
+    let board = field.unwrap_or(Board::empty());
+    let pieces: Vec<Piece> = (0..known.len()).filter_map(|i| known.get(i)).collect();
+    if pieces.is_empty() {
+        eprintln!("the known queue needs at least one piece");
+        return None;
+    }
+    let i = Instant::now();
+    let tree = match oqb::build(board, &pieces, bag, strict) {
+        Ok(tree) => tree,
+        Err(e) => {
+            eprintln!("cannot build the tree: {e}");
+            return None;
+        }
+    };
+    eprintln!("{:?}", i.elapsed());
+    Some(tree)
+}
+
+/// One row per event list. `n` and `d` count reveal orders, one per queue, not tree leaves.
+#[allow(clippy::cast_precision_loss)]
+fn oqb_leaves(tree: &oqb::Node) {
+    let (total, cases) = oqb::cases(tree);
+    println!("n\td\tp\tscore\tscoring events\tfumen\treveal orders");
+    for case in &cases {
+        let n = case.orders.len();
+        println!(
+            "{n}\t{total}\t{:.6}\t{}\t{}\t{}\t{}",
+            n as f64 / total as f64,
+            case.score,
+            case.events,
+            case.fumen,
+            case.orders.join(";"),
+        );
+    }
+}
+
 fn pattern_command(command: PatternCommand) {
     match command {
         PatternCommand::Expand { pattern } => {
@@ -276,8 +330,8 @@ fn pattern_command(command: PatternCommand) {
             }
         }
         PatternCommand::Count { pattern } => println!("{}", pattern.expand().len()),
-        PatternCommand::Condense { queues } => {
-            let Some(pattern) = condense(&queues) else {
+        PatternCommand::Condense { pattern: input } => {
+            let Some(pattern) = condense(&input.expand()) else {
                 eprintln!("cannot condense: no queues, or a queue over {MAX_LEN} pieces");
                 std::process::exit(2);
             };
@@ -303,21 +357,9 @@ fn main() {
             out,
             strict,
         } => {
-            let board = field.unwrap_or(Board::empty());
-            let pieces: Vec<Piece> = (0..known.len()).filter_map(|i| known.get(i)).collect();
-            if pieces.is_empty() {
-                eprintln!("the known queue needs at least one piece");
+            let Some(tree) = oqb_tree(&known, field, bag, strict) else {
                 return;
-            }
-            let i = Instant::now();
-            let tree = match oqb::build(board, &pieces, bag, strict) {
-                Ok(tree) => tree,
-                Err(e) => {
-                    eprintln!("cannot build the tree: {e}");
-                    return;
-                }
             };
-            eprintln!("{:?}", i.elapsed());
             let json = oqb::json(&tree);
             match out {
                 Some(path) => {
@@ -326,6 +368,16 @@ fn main() {
                     }
                 }
                 None => println!("{json}"),
+            }
+        }
+        Command::Leaves {
+            known,
+            field,
+            bag,
+            strict,
+        } => {
+            if let Some(tree) = oqb_tree(&known, field, bag, strict) {
+                oqb_leaves(&tree);
             }
         }
         Command::Bench {

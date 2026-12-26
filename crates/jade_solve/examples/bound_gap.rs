@@ -24,7 +24,7 @@ fn main() {
         .nth(1)
         .map(|a| a.parse().expect("bound is a u32"));
 
-    let mut solver = Solver::default();
+    let mut solver = Solver::<4>::default();
     for (name, board, qs) in queues {
         let k = qs.first().map_or(0, |q| q.len());
         let scores: Vec<Option<u32>> = qs

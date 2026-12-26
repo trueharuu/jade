@@ -23,9 +23,11 @@ use crate::takes;
 const SHARDS: usize = 64;
 const CHUNK: usize = 1 << 16;
 const CHUNKS: usize = 1 << 14;
+/// Cells on the largest board. Sizes the shape table, which is indexed by a hole.
+const CELLS: usize = 60;
 
-struct Edge {
-    child: Child,
+struct Edge<const H: usize> {
+    child: Child<H>,
     next: usize,
 }
 
@@ -77,15 +79,15 @@ impl<T> Slots<T> {
 }
 
 /// The node store of one graph key. Every worker of one build shares it.
-pub(super) struct Shared {
+pub(super) struct Shared<const H: usize> {
     /// Board key to node id. Node 0 is dead. A lock covers one lookup or one insert only.
-    shards: [Mutex<Table<usize>>; SHARDS],
+    shards: [Mutex<Table<u128, usize>>; SHARDS],
     nodes: Slots<[Range<usize>; 7]>,
-    edges: Slots<Edge>,
-    shapes: [Vec<u64>; 40],
+    edges: Slots<Edge<H>>,
+    shapes: [Vec<u64>; CELLS],
 }
 
-impl Shared {
+impl<const H: usize> Shared<H> {
     pub(super) fn new() -> Self {
         let shared = Self {
             shards: std::array::from_fn(|_| Mutex::new(Table::default())),
@@ -97,11 +99,12 @@ impl Shared {
         shared
     }
 
-    fn shard(&self, key: u64) -> &Mutex<Table<usize>> {
-        &self.shards[(key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize]
+    fn shard(&self, key: u128) -> &Mutex<Table<u128, usize>> {
+        let folded = key as u64 ^ (key >> 64) as u64;
+        &self.shards[(folded.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as usize]
     }
 
-    fn lookup(&self, key: u64) -> Option<usize> {
+    fn lookup(&self, key: u128) -> Option<usize> {
         self.shard(key)
             .lock()
             .expect("shard is not poisoned")
@@ -110,7 +113,7 @@ impl Shared {
     }
 
     // Two workers can build the same board. Keep the first id. The other nodes stay unused.
-    fn insert(&self, key: u64, id: usize) -> usize {
+    fn insert(&self, key: u128, id: usize) -> usize {
         *self
             .shard(key)
             .lock()
@@ -120,25 +123,28 @@ impl Shared {
     }
 }
 
-pub(super) struct Graph {
-    shared: Arc<Shared>,
+pub(super) struct Graph<const H: usize> {
+    shared: Arc<Shared<H>>,
     prefix: Vec<Piece>,
     start: usize,
-    cover: Table<bool>,
+    cover: Table<u64, bool>,
 }
 
 fn columns(bits: u64) -> u64 {
-    (bits | bits >> 10 | bits >> 20 | bits >> 30) & 0x3ff
+    (0..6).fold(0, |acc, r| acc | bits >> (10 * r)) & 0x3ff
 }
+
+/// Column 0 of each row, up to 6 rows.
+const FIRST_ROWS: u64 = 0x0004_0100_4010_0401;
 
 // Cover the lowest hole in the leftmost column first. This keeps the frontier short.
 fn first(bits: u64) -> usize {
     let col = columns(bits).trailing_zeros();
-    (bits & (0x4010_0401 << col)).trailing_zeros() as usize
+    (bits & (FIRST_ROWS << col)).trailing_zeros() as usize
 }
 
-fn shapes() -> [Vec<u64>; 40] {
-    let mut shapes: [Vec<u64>; 40] = std::array::from_fn(|_| Vec::new());
+fn shapes() -> [Vec<u64>; CELLS] {
+    let mut shapes: [Vec<u64>; CELLS] = std::array::from_fn(|_| Vec::new());
     // Rows between two parts of a piece can clear before it locks.
     for rotations in MASK {
         for mask in rotations {
@@ -155,11 +161,15 @@ fn shapes() -> [Vec<u64>; 40] {
                 if rest != 0 {
                     continue;
                 }
-                for col in 0..=10 - width {
-                    let bits = cells << col;
-                    let list = &mut shapes[first(bits)];
-                    if !list.contains(&bits) {
-                        list.push(bits);
+                // Every height, so a cover works on any row of the board.
+                let top = cells.ilog2() as usize / 10;
+                for base in 0..6 - top {
+                    for col in 0..=10 - width {
+                        let bits = cells << (10 * base + col as usize);
+                        let list = &mut shapes[first(bits)];
+                        if !list.contains(&bits) {
+                            list.push(bits);
+                        }
                     }
                 }
             }
@@ -168,8 +178,11 @@ fn shapes() -> [Vec<u64>; 40] {
     shapes
 }
 
-impl Graph {
-    pub(super) fn sharing(shared: Arc<Shared>, prefix: &[Piece], start: usize) -> Self {
+impl<const H: usize> Graph<H> {
+    // Pieces in one reset cycle. A board of H lines holds `10 * H / 4` pieces.
+    const CYCLE: usize = 10 * H / 4;
+
+    pub(super) fn sharing(shared: Arc<Shared<H>>, prefix: &[Piece], start: usize) -> Self {
         Self {
             shared,
             prefix: prefix.to_vec(),
@@ -200,7 +213,7 @@ impl Graph {
     }
 
     // Node zero has no live edges. A PC edge can end there.
-    fn node(&mut self, board: Board<4>, placed: usize) -> usize {
+    fn node(&mut self, board: Board<H>, placed: usize) -> usize {
         let limit = placed - self.start + 2;
         // The limit and the prefix tail hold every restriction below this node.
         // A limit of four or more means no restriction.
@@ -209,15 +222,19 @@ impl Graph {
         } else {
             0
         };
-        let key = board.bits() | (placed as u64) << 40 | (limit.min(4) as u64) << 44 | tail << 47;
+        let key = u128::from(board.bits())
+            | (placed as u128) << 60
+            | (limit.min(4) as u128) << 64
+            | u128::from(tail) << 67;
         if let Some(id) = self.shared.lookup(key) {
             return id;
         }
-        // A two-line PC resets the board but still uses five pieces.
-        let after_reset = placed >= 5 && board.bits().count_ones() < 20;
-        let short = board.bits() <= Board::<4>::lines(2).bits()
-            && self.covers(Board::<4>::lines(2).bits() ^ board.bits());
-        if !short && (after_reset || !self.covers(Board::<4>::full().bits() ^ board.bits())) {
+        let cells = board.bits().count_ones() as usize;
+        let two_lines = Board::<H>::lines(2).bits();
+        // Past the first reset, a board under 20 cells can only reach a two-line PC.
+        let after_reset = placed >= 5 && cells < 20 && cells + 4 * (Self::CYCLE - placed) < 40;
+        let short = board.bits() <= two_lines && self.covers(two_lines ^ board.bits());
+        if !short && (after_reset || !self.covers(Board::<H>::full().bits() ^ board.bits())) {
             return 0;
         }
         let mut ranges: [Range<usize>; 7] = Default::default();
@@ -229,12 +246,13 @@ impl Graph {
             let mut found = Vec::new();
             placements(board, p, |child| {
                 let next = if child.pc {
-                    if placed == 4 {
-                        self.node(Board::empty(), 5)
+                    // A PC resets the board. The cycle continues only if a two-line PC still fits.
+                    if placed + 6 <= Self::CYCLE {
+                        self.node(Board::empty(), placed + 1)
                     } else {
                         0
                     }
-                } else if placed == 9 {
+                } else if placed + 1 == Self::CYCLE {
                     0
                 } else {
                     self.node(child.after, placed + 1)
@@ -258,7 +276,7 @@ impl Graph {
         self.shared.insert(key, id)
     }
 
-    pub(super) fn best(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Best> {
+    pub(super) fn best(&mut self, board: Board<H>, queue: Queue, state: State) -> Option<Best> {
         let id = self.node(board, self.start);
         if id == 0 {
             return None;
@@ -274,14 +292,14 @@ impl Graph {
     }
 }
 
-struct Search<'a> {
-    graph: &'a Graph,
+struct Search<'a, const H: usize> {
+    graph: &'a Graph<H>,
     queue: Queue,
     best: Option<Best>,
     path: Path,
 }
 
-impl Search<'_> {
+impl<const H: usize> Search<'_, H> {
     fn run(&mut self, id: usize, hold: Option<Piece>, pos: usize, state: State, acc: u32) {
         let graph = self.graph;
         for take in takes(self.queue, pos, hold).into_iter().flatten() {
@@ -322,9 +340,9 @@ mod tests {
 
     #[test]
     fn two_line_pc_and_continuations_match_solver() {
-        let board = Board::from_bits(0xff | 0xff << 10);
-        let mut graph = Graph::sharing(Arc::new(Shared::new()), &[Piece::O, Piece::O], 4);
-        let mut solver = Solver::default();
+        let board = Board::<4>::from_bits(0xff | 0xff << 10);
+        let mut graph = Graph::<4>::sharing(Arc::new(Shared::<4>::new()), &[Piece::O, Piece::O], 4);
+        let mut solver = Solver::<4>::default();
         let state = State {
             b2b: true,
             combo: Some(1),
@@ -337,6 +355,23 @@ mod tests {
                 graph.best(board, queue, state),
                 solver.best(board, queue, state),
                 "{piece:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn six_line_pc_and_continuations_match_solver() {
+        let board = Board::<6>::from_bits(0x1ff | 0x1ff << 10 | 0x1ff << 20 | 0x1ff << 30);
+        let pieces = [Piece::I, Piece::O, Piece::T, Piece::L];
+        let mut graph = Graph::<6>::sharing(Arc::new(Shared::<6>::new()), &pieces[..3], 9);
+        let mut solver = Solver::<6>::default();
+        let state = State::default();
+        for len in 3..=pieces.len() {
+            let queue = Queue::new(&pieces[..len]).expect("queue of up to four pieces");
+            assert_eq!(
+                graph.best(board, queue, state),
+                solver.best(board, queue, state),
+                "{len} pieces"
             );
         }
     }

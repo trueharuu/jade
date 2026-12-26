@@ -8,7 +8,7 @@ use jade_solve::memo;
 
 #[test]
 fn jigsaw_pc_paths_write_one_placement_per_page() {
-    let mut solver = memo::Solver::default();
+    let mut solver = memo::Solver::<4>::default();
     let mut checked = 0;
     for queue in fixture::t_p4() {
         let Some(best) = solver.best(fixture::JIGSAW, queue, State::default()) else {

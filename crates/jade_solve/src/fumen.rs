@@ -17,7 +17,11 @@ use crate::Step;
 /// # Errors
 ///
 /// Fails if a piece leaves the field. A path from the solver never does.
-pub fn score_fumen(board: Board<4>, state: State, best: &Best) -> Result<Fumen, jade_fumen::Error> {
+pub fn score_fumen<const H: usize>(
+    board: Board<H>,
+    state: State,
+    best: &Best,
+) -> Result<Fumen, jade_fumen::Error> {
     path_fumen(board, 0, state, best.steps.iter().copied())
 }
 
@@ -30,14 +34,14 @@ pub fn score_fumen(board: Board<4>, state: State, best: &Best) -> Result<Fumen, 
 ///
 /// # Panics
 ///
-/// Never. A 4-line board has at most four filler rows.
-pub fn path_fumen(
-    board: Board<4>,
+/// Never. An H-line board has at most H filler rows.
+pub fn path_fumen<const H: usize>(
+    board: Board<H>,
     filler: u8,
     state: State,
     steps: impl Iterator<Item = Step>,
 ) -> Result<Fumen, jade_fumen::Error> {
-    let start: Board<4> = Board::from_bits(board.bits() >> (10 * u32::from(filler)));
+    let start: Board<H> = Board::from_bits(board.bits() >> (10 * u32::from(filler)));
     let mut minos = Vec::new();
     let mut labels = Vec::new();
     let (mut board, mut state, mut offset) = (board, state, filler);
@@ -47,12 +51,12 @@ pub fn path_fumen(
         let (next, event) = state.apply(step.spin, lines, pc);
         minos.push(mino(
             step,
-            i8::try_from(offset).expect("at most 4 filler rows"),
+            i8::try_from(offset).expect("at most H filler rows"),
         ));
         labels.push(event.to_string());
         (board, state) = (if pc { Board::empty() } else { after }, next);
         // `clearshift` keeps full rows as filler on the floor. Physical rows sit this many lower.
-        offset = u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows");
+        offset = u8::try_from(board.clearshift_with_count().1).expect("at most H filler rows");
     }
     let mut fumen = Fumen::glue(Field::from_board(start), &minos)?;
     for (page, label) in fumen.pages.iter_mut().zip(labels) {
@@ -68,6 +72,6 @@ fn mino(step: Step, cleared: i8) -> Mino {
         piece: step.piece,
         rot: step.rot,
         col: i8::try_from(step.origin % 10).expect("column is below 10") + px.abs(),
-        row: i8::try_from(step.origin / 10).expect("row is below 4") + py.abs() - cleared,
+        row: i8::try_from(step.origin / 10).expect("row fits in i8") + py.abs() - cleared,
     }
 }

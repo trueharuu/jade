@@ -59,7 +59,7 @@ fn counts(queue: Queue) -> [u8; 7] {
 
 /// Every first PC that the search finds is one of the listed tilings.
 fn check(board: Board<4>, queues: &[Queue]) -> usize {
-    let mut solver = memo::Solver::default();
+    let mut solver = memo::Solver::<4>::default();
     let mut pcs = 0;
     for &q in queues {
         let Some(best) = solver.best(board, q, State::default()) else {

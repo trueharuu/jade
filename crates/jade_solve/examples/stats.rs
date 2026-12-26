@@ -125,7 +125,7 @@ fn run(name: &str, board: u64, text: &str) {
 fn run_memo(name: &str, board: u64, text: &str) {
     let queue = Queue::new(&parse(text)).expect("short queue");
     let start = Instant::now();
-    let best = memo::best(Board::from_bits(board), queue, State::default());
+    let best = memo::best(Board::<4>::from_bits(board), queue, State::default());
     println!(
         "{name:8} {text:12} {:>9.3} s  score {:>5}  (memo)",
         start.elapsed().as_secs_f64(),

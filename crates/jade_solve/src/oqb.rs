@@ -1,4 +1,4 @@
-//! The OQB tree. A leaf has `TOTAL` pieces between the setup and the queue.
+//! The OQB tree. A leaf has `total` pieces between the setup and the queue.
 //! See `docs/oqb-tree.md`.
 
 mod graph;
@@ -27,8 +27,14 @@ use crate::memo::Child;
 use crate::memo::Solver;
 use crate::memo::Table;
 
-/// Pieces from the setup and the queue at a leaf. Matches the `CAP` of `jade_old`.
-const TOTAL: usize = 11;
+/// Pieces from the setup and the queue at a leaf, for a board of `H` lines. A board holds
+/// `10 * H / 4` pieces, plus one for the piece that ends the search. Matches `jade_old` at H = 4.
+const fn total<const H: usize>() -> usize {
+    10 * H / 4 + 1
+}
+
+/// The longest leaf queue for any board height this module supports.
+const MAX_PIECES: usize = total::<6>();
 
 /// Leaf queues of this length or longer use a graph. Shorter queues use the solver.
 const GRAPH_MIN: usize = 6;
@@ -116,8 +122,8 @@ pub struct Node {
 /// A node before its queue is read: the board, its filler rows, the score state and the score
 /// so far.
 #[derive(Debug, Clone, Copy)]
-struct Position {
-    board: Board<4>,
+struct Position<const H: usize> {
+    board: Board<H>,
     filler: u8,
     state: State,
     score: u32,
@@ -132,17 +138,26 @@ struct Position {
 ///
 /// # Panics
 ///
-/// Panics if `known` is empty and the field has fewer than `TOTAL` pieces. The CLI checks this.
-pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result<Node, Error> {
+/// Panics if `known` is empty and the field has fewer than `total` pieces. The CLI checks this.
+pub fn build<const H: usize>(
+    field: Board<H>,
+    known: &[Piece],
+    bag: Bag,
+    strict: bool,
+) -> Result<Node, Error> {
     let start = Position {
         board: field,
         filler: 0,
         state: State::default(),
         score: 0,
     };
-    let goal = if strict { TOTAL - 1 } else { TOTAL };
+    let goal = if strict {
+        total::<H>() - 1
+    } else {
+        total::<H>()
+    };
     let placed = field.bits().count_ones() as usize / 4;
-    let shared = Arc::new(Shared::new());
+    let shared = Arc::new(Shared::<H>::new());
     if known.len() + placed >= goal {
         return leaf(
             &mut Worker::new(Arc::clone(&shared)),
@@ -153,7 +168,7 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
         )
         .encode(&mut Vec::new());
     }
-    let roots = options(&mut Solver::default(), field, known);
+    let roots = options(&mut Solver::<H>::default(), field, known);
     // Each worker keeps its own solver. Results come back in move order, so ties resolve as before.
     let nodes = roots
         .into_par_iter()
@@ -170,17 +185,17 @@ pub fn build(field: Board<4>, known: &[Piece], bag: Bag, strict: bool) -> Result
         .encode(&mut Vec::new())
 }
 
-struct Worker {
-    solver: Solver,
-    graphs: Table<Graph>,
+struct Worker<const H: usize> {
+    solver: Solver<H>,
+    graphs: Table<u64, Graph<H>>,
     leaves: HashMap<LeafKey, Option<Best>>,
-    shared: Arc<Shared>,
+    shared: Arc<Shared<H>>,
 }
 
-impl Worker {
-    fn new(shared: Arc<Shared>) -> Self {
+impl<const H: usize> Worker<H> {
+    fn new(shared: Arc<Shared<H>>) -> Self {
         Self {
-            solver: Solver::default(),
+            solver: Solver::<H>::default(),
             graphs: Table::default(),
             leaves: HashMap::new(),
             shared,
@@ -193,13 +208,13 @@ impl Worker {
 struct LeafKey {
     board: u64,
     state: State,
-    queue: [u8; TOTAL],
+    queue: [u8; MAX_PIECES],
     len: u8,
 }
 
 impl LeafKey {
-    fn new(at: Position, pieces: &[Piece]) -> Self {
-        let mut queue = [0; TOTAL];
+    fn new<const H: usize>(at: Position<H>, pieces: &[Piece]) -> Self {
+        let mut queue = [0; MAX_PIECES];
         for (slot, &p) in queue.iter_mut().zip(pieces) {
             *slot = p as u8;
         }
@@ -207,32 +222,32 @@ impl LeafKey {
             board: at.board.bits(),
             state: at.state,
             queue,
-            len: u8::try_from(pieces.len()).expect("a leaf queue holds at most TOTAL pieces"),
+            len: u8::try_from(pieces.len()).expect("a leaf queue holds at most MAX_PIECES pieces"),
         }
     }
 }
 
-struct Candidate {
+struct Candidate<const H: usize> {
     piece: Option<Piece>,
     value: f64,
-    kind: Choice,
+    kind: Choice<H>,
 }
 
-enum Choice {
+enum Choice<const H: usize> {
     Pc {
-        at: Position,
+        at: Position<H>,
         best: Best,
     },
     Terminal,
     Branch {
-        at: Position,
+        at: Position<H>,
         step: Step,
         event: Event,
-        children: Vec<Candidate>,
+        children: Vec<Candidate<H>>,
     },
 }
 
-impl Candidate {
+impl<const H: usize> Candidate<H> {
     /// `setup` holds the events of the branch nodes above this node, root first.
     fn encode(self, setup: &mut Vec<Event>) -> Result<Node, Error> {
         let kind = match self.kind {
@@ -303,19 +318,19 @@ fn same_subtree(a: &Node, b: &Node) -> bool {
     a.value.to_bits() == b.value.to_bits() && a.kind == b.kind
 }
 
-fn expand(
-    worker: &mut Worker,
-    at: Position,
+fn expand<const H: usize>(
+    worker: &mut Worker<H>,
+    at: Position<H>,
     queue: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
     goal: usize,
-) -> Candidate {
+) -> Candidate<H> {
     let placed = at.board.bits().count_ones() as usize / 4;
     if queue.len() + placed >= goal {
         return leaf(worker, at, queue, piece, goal);
     }
-    let mut best: Option<Candidate> = None;
+    let mut best: Option<Candidate<H>> = None;
     for (mv, after) in options(&mut worker.solver, at.board, queue) {
         let node = branch(worker, at, mv, &after, bag, piece, goal);
         keep(&mut best, node);
@@ -326,11 +341,15 @@ fn expand(
 /// Each placement the next step can make, with the queue left after it. The front piece is
 /// played, or the second piece is played with the front kept first. Holding the front piece
 /// gives the same orders as putting it at the front of the queue.
-fn options(solver: &mut Solver, board: Board<4>, queue: &[Piece]) -> Vec<(Child, Vec<Piece>)> {
+fn options<const H: usize>(
+    solver: &mut Solver<H>,
+    board: Board<H>,
+    queue: &[Piece],
+) -> Vec<(Child<H>, Vec<Piece>)> {
     let Some((&front, rest)) = queue.split_first() else {
         return Vec::new();
     };
-    let mut out: Vec<(Child, Vec<Piece>)> = solver
+    let mut out: Vec<(Child<H>, Vec<Piece>)> = solver
         .moves(board, front)
         .iter()
         .map(|&mv| (mv, rest.to_vec()))
@@ -349,13 +368,13 @@ fn options(solver: &mut Solver, board: Board<4>, queue: &[Piece]) -> Vec<(Child,
 }
 
 /// Keeps `node` if it beats `best`. A tie keeps the earlier node.
-fn keep(best: &mut Option<Candidate>, node: Candidate) {
+fn keep<const H: usize>(best: &mut Option<Candidate<H>>, node: Candidate<H>) {
     if best.as_ref().is_none_or(|b| node.value > b.value) {
         *best = Some(node);
     }
 }
 
-fn terminal(piece: Option<Piece>) -> Candidate {
+fn terminal<const H: usize>(piece: Option<Piece>) -> Candidate<H> {
     Candidate {
         piece,
         value: 0.0,
@@ -364,20 +383,20 @@ fn terminal(piece: Option<Piece>) -> Candidate {
 }
 
 /// The node after `mv` is the front piece. Its children reveal each bag piece.
-fn branch(
-    worker: &mut Worker,
-    at: Position,
-    mv: Child,
+fn branch<const H: usize>(
+    worker: &mut Worker<H>,
+    at: Position<H>,
+    mv: Child<H>,
     rest: &[Piece],
     bag: Bag,
     piece: Option<Piece>,
     goal: usize,
-) -> Candidate {
+) -> Candidate<H> {
     let (state, event) = at.state.apply(mv.step.spin, mv.lines, mv.pc);
     let board = if mv.pc { Board::empty() } else { mv.after };
     let next = Position {
         board,
-        filler: u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows"),
+        filler: u8::try_from(board.clearshift_with_count().1).expect("at most H filler rows"),
         state,
         score: at.score + event.score(),
     };
@@ -409,18 +428,18 @@ fn branch(
     }
 }
 
-fn leaf(
-    worker: &mut Worker,
-    at: Position,
+fn leaf<const H: usize>(
+    worker: &mut Worker<H>,
+    at: Position<H>,
     pieces: &[Piece],
     piece: Option<Piece>,
     goal: usize,
-) -> Candidate {
+) -> Candidate<H> {
     let key = LeafKey::new(at, pieces);
     let result = if let Some(&hit) = worker.leaves.get(&key) {
         hit
     } else {
-        let queue = Queue::new(pieces).expect("a leaf queue holds at most TOTAL pieces");
+        let queue = Queue::new(pieces).expect("a leaf queue holds at most MAX_PIECES pieces");
         let result = if (GRAPH_MIN..=GRAPH_MAX).contains(&pieces.len()) {
             // The graph's start is the piece count the leaf reaches. See `docs/oqb-graph-prefix.md`.
             let start = goal - pieces.len();
@@ -610,8 +629,8 @@ fn reveal_orders(reveals: &[Pieces]) -> Vec<String> {
 }
 
 /// One leaf of the search: the board, state and queue that `leaf` solves.
-pub struct LeafInput {
-    pub board: Board<4>,
+pub struct LeafInput<const H: usize> {
+    pub board: Board<H>,
     pub state: State,
     pub queue: Vec<Piece>,
 }
@@ -621,9 +640,13 @@ pub struct LeafInput {
 ///
 /// # Panics
 ///
-/// Panics if `known` is empty and the field has fewer than `TOTAL` pieces.
+/// Panics if `known` is empty and the field has fewer than `total` pieces.
 #[must_use]
-pub fn leaf_inputs(field: Board<4>, known: &[Piece], bag: Bag) -> Vec<LeafInput> {
+pub fn leaf_inputs<const H: usize>(
+    field: Board<H>,
+    known: &[Piece],
+    bag: Bag,
+) -> Vec<LeafInput<H>> {
     let start = Position {
         board: field,
         filler: 0,
@@ -631,19 +654,19 @@ pub fn leaf_inputs(field: Board<4>, known: &[Piece], bag: Bag) -> Vec<LeafInput>
         score: 0,
     };
     let mut out = Vec::new();
-    collect_leaves(&mut Solver::default(), start, known, bag, &mut out);
+    collect_leaves(&mut Solver::<H>::default(), start, known, bag, &mut out);
     out
 }
 
-fn collect_leaves(
-    solver: &mut Solver,
-    at: Position,
+fn collect_leaves<const H: usize>(
+    solver: &mut Solver<H>,
+    at: Position<H>,
     queue: &[Piece],
     bag: Bag,
-    out: &mut Vec<LeafInput>,
+    out: &mut Vec<LeafInput<H>>,
 ) {
     let placed = at.board.bits().count_ones() as usize / 4;
-    if queue.len() + placed >= TOTAL {
+    if queue.len() + placed >= total::<H>() {
         out.push(LeafInput {
             board: at.board,
             state: at.state,
@@ -659,7 +682,7 @@ fn collect_leaves(
         let board = if mv.pc { Board::empty() } else { mv.after };
         let next = Position {
             board,
-            filler: u8::try_from(board.clearshift_with_count().1).expect("at most 4 filler rows"),
+            filler: u8::try_from(board.clearshift_with_count().1).expect("at most H filler rows"),
             state,
             score: at.score + event.score(),
         };

@@ -49,8 +49,8 @@ fn parse_count(text: &str) -> usize {
     text.parse().unwrap_or_else(|_| usage())
 }
 
-/// The sheet row for one queue: the queue, then each case's chance, score, events, fumen and
-/// reveal orders.
+/// The sheet row for one queue: the queue, the raw tree, then each case's chance, score, events,
+/// fumen and reveal orders.
 fn row(queue: &[Piece], strict: bool) -> Result<String, jade_fumen::Error> {
     let last = &queue[queue.len().saturating_sub(4)..];
     let rest: Vec<Piece> = Piece::ALL
@@ -60,7 +60,7 @@ fn row(queue: &[Piece], strict: bool) -> Result<String, jade_fumen::Error> {
     let tree = oqb::build(Board::empty(), queue, Bag::new(&rest), strict)?;
     let (total, cases) = oqb::cases(&tree);
 
-    let mut cells = vec![queue_text(queue)];
+    let mut cells = vec![queue_text(queue), oqb::json(&tree)];
     for case in &cases {
         cells.push(chance(case, total));
         cells.push(case.score.to_string());
@@ -72,12 +72,12 @@ fn row(queue: &[Piece], strict: bool) -> Result<String, jade_fumen::Error> {
         });
         cells.push(case.orders.join(";"));
     }
-    // Pads to the sheet width: the queue and six cases of five cells each.
+    // Pads to the sheet width: the queue, the tree and six cases of five cells each.
     cells.resize(COLUMNS, String::new());
     Ok(cells.join("\t"))
 }
 
-const COLUMNS: usize = 1 + 6 * 5;
+const COLUMNS: usize = 1 + 1 + 6 * 5;
 
 fn chance(case: &Case, total: usize) -> String {
     format!("={}/{total}", case.orders.len())

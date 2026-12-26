@@ -33,7 +33,7 @@ fn main() {
     let bag = Bag::new(&[Piece::S, Piece::T, Piece::J, Piece::L, Piece::Z]);
     let leaves = leaf_inputs(field, &known, bag);
 
-    let mut solver = Solver::default();
+    let mut solver = Solver::<4>::default();
     let mut lines = String::new();
     let mut with_pc = 0usize;
     let start = Instant::now();

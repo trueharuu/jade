@@ -33,7 +33,7 @@ fn best_score_pco(c: &mut Criterion) {
     let queues = fixture::jlo_p4();
     let mut next = queues.iter().cycle().copied();
     // One solver for all calls: the field cache stays warm, as in an OQB tree.
-    let mut solver = memo::Solver::default();
+    let mut solver = memo::Solver::<4>::default();
     c.bench_function("best_score/pco/warm", |b| {
         b.iter_batched(
             || next.next().expect("cycle over a non-empty list"),

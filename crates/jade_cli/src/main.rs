@@ -31,7 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// The best path that ends in a PC, on a 4-line board with hold and T-spins. A pattern with
+    /// The best path that ends in a PC, with hold and T-spins. A pattern with
     /// more than one queue gives the mean score over its queues. See `docs/pattern.md`.
     Score {
         /// Pattern of queues, as in `docs/pattern.md`. For example `TIJLO` or `T*p4`. Hold starts
@@ -39,8 +39,11 @@ enum Command {
         #[arg(short, long, value_parser = parse_pattern)]
         pattern: Pattern,
         /// A v115 fumen. Its first page's field is the board. Empty when absent.
-        #[arg(short, long, value_parser = parse_field)]
-        field: Option<Board<4>>,
+        #[arg(short, long, value_parser = parse_fumen)]
+        field: Option<Fumen>,
+        /// Board height in lines.
+        #[arg(long, value_enum, default_value_t = Lines::Four)]
+        lines: Lines,
         /// Without a PC, return the best partial path. See `docs/partial.md`. One queue only.
         #[arg(short = 'P', long)]
         partial: bool,
@@ -56,8 +59,11 @@ enum Command {
         #[arg(short = 'p', long = "pattern", value_parser = parse_queue)]
         known: Queue,
         /// A v115 fumen. Its first page's field is the board. Empty when absent.
-        #[arg(short, long, value_parser = parse_field)]
-        field: Option<Board<4>>,
+        #[arg(short, long, value_parser = parse_fumen)]
+        field: Option<Fumen>,
+        /// Board height in lines.
+        #[arg(long, value_enum, default_value_t = Lines::Four)]
+        lines: Lines,
         /// Pieces the next reveal can be. A bag refills to all seven when empty.
         #[arg(short, long, value_parser = parse_bag, default_value = "TIJLOSZ")]
         bag: Bag,
@@ -74,8 +80,11 @@ enum Command {
         #[arg(short = 'p', long = "pattern", value_parser = parse_queue)]
         known: Queue,
         /// A v115 fumen. Its first page's field is the board. Empty when absent.
-        #[arg(short, long, value_parser = parse_field)]
-        field: Option<Board<4>>,
+        #[arg(short, long, value_parser = parse_fumen)]
+        field: Option<Fumen>,
+        /// Board height in lines.
+        #[arg(long, value_enum, default_value_t = Lines::Four)]
+        lines: Lines,
         /// Pieces the next reveal can be. A bag refills to all seven when empty.
         #[arg(short, long, value_parser = parse_bag, default_value = "TIJLOSZ")]
         bag: Bag,
@@ -123,6 +132,14 @@ enum PatternCommand {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum Lines {
+    #[value(name = "4")]
+    Four,
+    #[value(name = "6")]
+    Six,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum Fixture {
     /// `T*p4` on the jigsaw board: 840 queues.
     Jigsaw,
@@ -150,17 +167,17 @@ enum Search {
 }
 
 impl Search {
-    fn run(
+    fn run<const H: usize>(
         self,
-        solver: &mut memo::Solver,
-        board: Board<4>,
+        solver: &mut memo::Solver<H>,
+        board: Board<H>,
         queue: Queue,
         partial: bool,
     ) -> Option<Outcome> {
         if partial {
             return match self {
                 Self::Reference => reference::outcome(board, queue, State::default()),
-                Self::Memo => memo::Solver::default().outcome(board, queue, State::default()),
+                Self::Memo => memo::Solver::<H>::default().outcome(board, queue, State::default()),
                 Self::Warm => solver.outcome(board, queue, State::default()),
             };
         }
@@ -210,26 +227,52 @@ fn parse_bag(text: &str) -> Result<Bag, String> {
     Ok(Bag::new(&pieces))
 }
 
-fn parse_field(text: &str) -> Result<Board<4>, String> {
-    let fumen: Fumen = text.parse().map_err(|e: jade_fumen::Error| e.to_string())?;
-    let page = fumen.pages.first().ok_or("fumen has no pages")?;
-    page.field
-        .board::<4>()
-        .map(Board::clearshift)
-        .map_err(|e: jade_fumen::Error| e.to_string())
+fn parse_fumen(text: &str) -> Result<Fumen, String> {
+    text.parse().map_err(|e: jade_fumen::Error| e.to_string())
+}
+
+/// The first page's field at height `H`. Empty when absent. Exits when the field does not fit.
+fn field_board<const H: usize>(field: Option<&Fumen>) -> Board<H> {
+    let Some(fumen) = field else {
+        return Board::empty();
+    };
+    let Some(page) = fumen.pages.first() else {
+        eprintln!("error: fumen has no pages");
+        std::process::exit(2);
+    };
+    match page.field.board::<H>() {
+        Ok(board) => board.clearshift(),
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn score(
+    pattern: &Pattern,
+    field: Option<&Fumen>,
+    lines: Lines,
+    search: Search,
+    partial: bool,
+    cutoff: Option<f64>,
+) {
+    match lines {
+        Lines::Four => score_board(pattern, field_board::<4>(field), search, partial, cutoff),
+        Lines::Six => score_board(pattern, field_board::<6>(field), search, partial, cutoff),
+    }
 }
 
 /// One queue prints its best path as a fumen. More queues print a fumen for each group of
 /// queues with the same events, then the PC rate and mean score.
 #[allow(clippy::cast_precision_loss)]
-fn score(
+fn score_board<const H: usize>(
     pattern: &Pattern,
-    field: Option<Board<4>>,
+    board: Board<H>,
     search: Search,
     partial: bool,
     cutoff: Option<f64>,
 ) {
-    let board = field.unwrap_or(Board::empty());
     let queues = pattern_queues(pattern);
 
     if queues.len() != 1 || cutoff.is_some() {
@@ -238,7 +281,7 @@ fn score(
             std::process::exit(2);
         }
         let i = Instant::now();
-        let scored = score_queues(&mut memo::Solver::default(), board, &queues, cutoff);
+        let scored = score_queues(&mut memo::Solver::<H>::default(), board, &queues, cutoff);
         eprintln!("{:?}", i.elapsed());
         let Some(scored) = scored else {
             println!("below cutoff");
@@ -271,7 +314,7 @@ fn score(
     }
 
     let i = Instant::now();
-    let outcome = search.run(&mut memo::Solver::default(), board, queues[0], partial);
+    let outcome = search.run(&mut memo::Solver::<H>::default(), board, queues[0], partial);
     eprintln!("{:?}", i.elapsed());
 
     let Some(Outcome::Pc(best) | Outcome::Partial(best)) = outcome else {
@@ -283,9 +326,27 @@ fn score(
     println!("{}", fumen.encode().expect("solver paths fit the field"));
 }
 
-/// Builds the OQB tree. Prints the reason and returns `None` when it fails.
-fn oqb_tree(known: &Queue, field: Option<Board<4>>, bag: Bag, strict: bool) -> Option<oqb::Node> {
-    let board = field.unwrap_or(Board::empty());
+/// Builds the OQB tree at the board height of `lines`. Prints the reason and returns `None`
+/// when it fails.
+fn oqb_tree(
+    lines: Lines,
+    known: &Queue,
+    field: Option<&Fumen>,
+    bag: Bag,
+    strict: bool,
+) -> Option<oqb::Node> {
+    match lines {
+        Lines::Four => build_tree(known, field_board::<4>(field), bag, strict),
+        Lines::Six => build_tree(known, field_board::<6>(field), bag, strict),
+    }
+}
+
+fn build_tree<const H: usize>(
+    known: &Queue,
+    board: Board<H>,
+    bag: Bag,
+    strict: bool,
+) -> Option<oqb::Node> {
     let pieces: Vec<Piece> = (0..known.len()).filter_map(|i| known.get(i)).collect();
     if pieces.is_empty() {
         eprintln!("the known queue needs at least one piece");
@@ -345,19 +406,21 @@ fn main() {
         Command::Score {
             pattern,
             field,
+            lines,
             search,
             partial,
             cutoff,
-        } => score(&pattern, field, search, partial, cutoff),
+        } => score(&pattern, field.as_ref(), lines, search, partial, cutoff),
         Command::Pattern { command } => pattern_command(command),
         Command::Oqb {
             known,
             field,
+            lines,
             bag,
             out,
             strict,
         } => {
-            let Some(tree) = oqb_tree(&known, field, bag, strict) else {
+            let Some(tree) = oqb_tree(lines, &known, field.as_ref(), bag, strict) else {
                 return;
             };
             let json = oqb::json(&tree);
@@ -373,10 +436,11 @@ fn main() {
         Command::Leaves {
             known,
             field,
+            lines,
             bag,
             strict,
         } => {
-            if let Some(tree) = oqb_tree(&known, field, bag, strict) {
+            if let Some(tree) = oqb_tree(lines, &known, field.as_ref(), bag, strict) {
                 oqb_leaves(&tree);
             }
         }
@@ -387,7 +451,7 @@ fn main() {
             rounds,
         } => {
             let (board, queues) = fixture.cases();
-            let mut solver = memo::Solver::default();
+            let mut solver = memo::Solver::<4>::default();
             let (mut pcs, mut partials) = (0, 0);
             let mut times = Vec::new();
             for _ in 0..rounds {

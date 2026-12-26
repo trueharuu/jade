@@ -46,9 +46,9 @@ pub struct Scored {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-pub fn score_queues(
-    solver: &mut Solver,
-    board: Board<4>,
+pub fn score_queues<const H: usize>(
+    solver: &mut Solver<H>,
+    board: Board<H>,
     queues: &[Queue],
     cutoff: Option<f64>,
 ) -> Option<Scored> {
@@ -62,7 +62,7 @@ pub fn score_queues(
     });
 
     // A placement fills 4 empty cells, so a PC needs `empty / 4` pieces, from a queue of that length.
-    let empty = (Board::<4>::full().bits() & !board.bits()).count_ones() as usize;
+    let empty = (Board::<H>::full().bits() & !board.bits()).count_ones() as usize;
     let pieces_for_pc = (empty % 4 == 0).then_some(empty / 4);
 
     let mut sum: u64 = 0;
@@ -106,7 +106,7 @@ pub fn score_queues(
 }
 
 /// The label of each placement on `steps`, as `score_fumen` writes them.
-fn event_labels(board: Board<4>, steps: &[Step]) -> Vec<String> {
+fn event_labels<const H: usize>(board: Board<H>, steps: &[Step]) -> Vec<String> {
     let (mut board, mut state) = (board, State::default());
     steps
         .iter()
@@ -129,7 +129,7 @@ mod tests {
     const JIGSAW_RATE: f64 = 587.0 / 840.0;
 
     fn jigsaw(queues: &[Queue], cutoff: Option<f64>) -> Option<Scored> {
-        score_queues(&mut Solver::default(), fixture::JIGSAW, queues, cutoff)
+        score_queues(&mut Solver::<4>::default(), fixture::JIGSAW, queues, cutoff)
     }
 
     #[test]
@@ -159,7 +159,7 @@ mod tests {
     #[test]
     fn no_queues_has_no_score() {
         assert_eq!(
-            score_queues(&mut Solver::default(), fixture::JIGSAW, &[], None),
+            score_queues(&mut Solver::<4>::default(), fixture::JIGSAW, &[], None),
             None
         );
     }

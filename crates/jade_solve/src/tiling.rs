@@ -66,12 +66,12 @@ fn shapes() -> Vec<Shape> {
 /// Every tiling that uses `n` pieces from `counts`, where `n` is the target size over 4. Each
 /// tiling appears once.
 #[must_use]
-pub fn tilings(board: Board<4>, counts: [u8; 7]) -> Vec<Tiling> {
+pub fn tilings<const H: usize>(board: Board<H>, counts: [u8; 7]) -> Vec<Tiling> {
     let shapes = shapes();
     let mut out = Vec::new();
-    for h in 1..=4u32 {
+    for h in 1..=H as u32 {
         let below = (1u64 << (10 * h)) - 1;
-        if board.bits() & !below & ((1 << 40) - 1) != 0 {
+        if board.bits() & !below != 0 {
             continue;
         }
         let target = below & !board.bits();
@@ -79,7 +79,7 @@ pub fn tilings(board: Board<4>, counts: [u8; 7]) -> Vec<Tiling> {
             continue;
         }
         // Rows below `h` that hold target cells, lowest first.
-        let rows: Vec<u8> = (0..4u8)
+        let rows: Vec<u8> = (0..H as u8)
             .filter(|&r| u32::from(r) < h && target >> (10 * r) & 0x3ff != 0)
             .collect();
         let mut search = Search {

@@ -19,27 +19,32 @@ use crate::Take;
 use crate::pivot_shift;
 use crate::takes;
 
-/// Board (40 bits), hold (3), queue position (5), B2B (1) and combo + 1 (15). The table hashes this word.
-type Key = u64;
+/// Board (60 bits), hold (3), queue position (5), B2B (1) and combo + 1 (15). Fits 84 bits.
+type Key = u128;
 
-fn key(board: Board<4>, hold: Option<Piece>, pos: usize, state: State) -> Key {
-    let hold = hold.map_or(7, |p| p as u64);
-    let combo = state.combo.map_or(0, |c| u64::from(c) + 1);
+fn key(board: u64, hold: Option<Piece>, pos: usize, state: State) -> Key {
+    let hold = hold.map_or(7, |p| p as u128);
+    let combo = state.combo.map_or(0, |c| u128::from(c) + 1);
     debug_assert!(pos < 32 && combo < 1 << 15);
-    board.bits() | hold << 40 | (pos as u64) << 43 | u64::from(state.b2b) << 48 | combo << 49
+    u128::from(board) | hold << 60 | (pos as u128) << 63 | u128::from(state.b2b) << 68 | combo << 69
 }
 
-/// One multiply. The key is one word, so `SipHash` costs more than it gains.
+/// One multiply per word. A key is one or two words, so `SipHash` costs more than it gains.
 #[derive(Default)]
 pub(crate) struct KeyHasher(u64);
 
 impl Hasher for KeyHasher {
     fn write(&mut self, _: &[u8]) {
-        unreachable!("only `u64` keys are hashed");
+        unreachable!("only integer keys are hashed");
     }
 
     fn write_u64(&mut self, n: u64) {
         self.0 = n.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+
+    fn write_u128(&mut self, n: u128) {
+        let folded = (n as u64) ^ ((n >> 64) as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        self.0 = folded.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     }
 
     fn finish(&self) -> u64 {
@@ -47,7 +52,7 @@ impl Hasher for KeyHasher {
     }
 }
 
-pub(crate) type Table<V> = HashMap<u64, V, BuildHasherDefault<KeyHasher>>;
+pub(crate) type Table<K, V> = HashMap<K, V, BuildHasherDefault<KeyHasher>>;
 
 /// A live node's children: `edges[start..]`, grouped by piece in `Piece` order. `ends[p]`
 /// is the end of piece `p`'s group, counted from `start`.
@@ -90,10 +95,10 @@ pub enum Outcome {
 
 /// One placement of a piece on a board, with its result.
 #[derive(Clone, Copy)]
-pub(crate) struct Child {
+pub(crate) struct Child<const H: usize> {
     pub(crate) step: Step,
     /// Board after `clearshift`, before a PC resets it.
-    pub(crate) after: Board<4>,
+    pub(crate) after: Board<H>,
     pub(crate) lines: u32,
     pub(crate) pc: bool,
 }
@@ -101,25 +106,25 @@ pub(crate) struct Child {
 /// Search B with a field cache. The cache keeps the placements of each (board, piece) across
 /// calls, so later calls on the same boards skip movegen. The memo lives for one call only.
 #[derive(Default)]
-pub struct Solver {
+pub struct Solver<const H: usize> {
     /// (board, piece) to a range of `children`.
     /// Per board, the child range of each piece. `None` until movegen runs for that piece.
-    fields: Table<[Option<(u32, u32)>; 7]>,
-    children: Vec<Child>,
-    memo: Table<Value>,
-    /// `live` answers: board (40 bits) and 7 piece counts of 3 bits.
-    live: Table<Live>,
+    fields: Table<u64, [Option<(u32, u32)>; 7]>,
+    children: Vec<Child<H>>,
+    memo: Table<Key, Value>,
+    /// `live` answers: board (60 bits) and 7 piece counts of 3 bits.
+    live: Table<Key, Live>,
     /// Indices into `children`.
     edges: Vec<u32>,
     /// Partial mode, for one call: the value after a PC is a partial tail.
     partial: bool,
-    tails: Table<Tail>,
+    tails: Table<Key, Tail>,
 }
 
-impl Solver {
+impl<const H: usize> Solver<H> {
     /// The best path that ends in a PC, or `None` if no path does. Hold starts empty: to start
     /// with a piece in hold, put it at the front of the queue. The two give the same orders.
-    pub fn best(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Best> {
+    pub fn best(&mut self, board: Board<H>, queue: Queue, state: State) -> Option<Best> {
         self.memo.clear();
         self.partial = false;
         let (score, ..) = self.value(queue, board, None, 0, state)?;
@@ -128,14 +133,14 @@ impl Solver {
     }
 
     /// Every legal placement of `piece` on `board`, from the field cache.
-    pub(crate) fn moves(&mut self, board: Board<4>, piece: Piece) -> &[Child] {
+    pub(crate) fn moves(&mut self, board: Board<H>, piece: Piece) -> &[Child<H>] {
         let (start, end) = self.field(board, piece);
         &self.children[start as usize..end as usize]
     }
 
     /// The best path with a PC, or else the best partial path. After the last PC, the pieces
     /// left score as a partial path. `None` if no piece can be placed. See `docs/partial.md`.
-    pub fn outcome(&mut self, board: Board<4>, queue: Queue, state: State) -> Option<Outcome> {
+    pub fn outcome(&mut self, board: Board<H>, queue: Queue, state: State) -> Option<Outcome> {
         self.memo.clear();
         self.tails.clear();
         self.partial = true;
@@ -153,7 +158,7 @@ impl Solver {
     fn walk(
         &mut self,
         queue: Queue,
-        mut board: Board<4>,
+        mut board: Board<H>,
         mut state: State,
         mut in_tail: bool,
     ) -> Path {
@@ -188,12 +193,12 @@ impl Solver {
     fn tail(
         &mut self,
         queue: Queue,
-        board: Board<4>,
+        board: Board<H>,
         hold: Option<Piece>,
         pos: usize,
         state: State,
     ) -> Tail {
-        let key = key(board, hold, pos, state);
+        let key = key(board.bits(), hold, pos, state);
         if let Some(&tail) = self.tails.get(&key) {
             return tail;
         }
@@ -223,12 +228,12 @@ impl Solver {
     /// which some order of the other pieces reaches a PC. Queue order and hold are ignored, so
     /// a live child does not promise a path for a given queue. Edges are grouped by piece; a
     /// node without edges is dead. Cached across calls.
-    fn live(&mut self, board: Board<4>, mut pieces: [u8; 7]) -> Live {
+    fn live(&mut self, board: Board<H>, mut pieces: [u8; 7]) -> Live {
         let key = pieces
             .iter()
             .enumerate()
-            .fold(board.bits(), |acc, (p, &n)| {
-                acc | u64::from(n) << (40 + 3 * p)
+            .fold(u128::from(board.bits()), |acc, (p, &n)| {
+                acc | u128::from(n) << (60 + 3 * p)
             });
         if let Some(&live) = self.live.get(&key) {
             return live;
@@ -260,7 +265,7 @@ impl Solver {
     }
 
     /// The range of `children` for `piece` on `board`. Runs movegen on the first request only.
-    fn field(&mut self, board: Board<4>, piece: Piece) -> (u32, u32) {
+    fn field(&mut self, board: Board<H>, piece: Piece) -> (u32, u32) {
         let slot = &mut self.fields.entry(board.bits()).or_insert([None; 7])[piece as usize];
         if let Some(range) = *slot {
             return range;
@@ -275,12 +280,12 @@ impl Solver {
     fn value(
         &mut self,
         queue: Queue,
-        board: Board<4>,
+        board: Board<H>,
         hold: Option<Piece>,
         pos: usize,
         state: State,
     ) -> Value {
-        let key = key(board, hold, pos, state);
+        let key = key(board.bits(), hold, pos, state);
         if let Some(&value) = self.memo.get(&key) {
             return value;
         }
@@ -337,9 +342,13 @@ impl Solver {
 
 /// Visits each distinct placement once, in movegen order. Placements with the same result keep
 /// only the highest spin. Among equal spins, the first rotation is kept.
-pub(crate) fn placements(board: Board<4>, piece: Piece, mut visit: impl FnMut(Child)) {
+pub(crate) fn placements<const H: usize>(
+    board: Board<H>,
+    piece: Piece,
+    mut visit: impl FnMut(Child<H>),
+) {
     let sets = movegen::placements_spin(board, piece, Spins::T);
-    let mut found: Vec<(usize, Child)> = Vec::new();
+    let mut found: Vec<(usize, Child<H>)> = Vec::new();
     for (rank, (spin, set)) in [Spin::None, Spin::Mini, Spin::Full]
         .into_iter()
         .zip(sets)
@@ -387,7 +396,7 @@ pub(crate) fn placements(board: Board<4>, piece: Piece, mut visit: impl FnMut(Ch
 
 /// [`Solver::best`] with a new, empty cache.
 #[must_use]
-pub fn best(board: Board<4>, queue: Queue, state: State) -> Option<Best> {
+pub fn best<const H: usize>(board: Board<H>, queue: Queue, state: State) -> Option<Best> {
     Solver::default().best(board, queue, state)
 }
 

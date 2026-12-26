@@ -23,7 +23,12 @@ fn queue(pieces: &[Piece]) -> Queue {
 
 /// Plays `best` again from the start. Panics if a step is not a real placement, does not
 /// follow the hold rules, or the score differs. Returns (ends in a PC, has a PC).
-fn replay_any(mut board: Board<4>, q: Queue, mut state: State, best: &Best) -> (bool, bool) {
+fn replay_any<const H: usize>(
+    mut board: Board<H>,
+    q: Queue,
+    mut state: State,
+    best: &Best,
+) -> (bool, bool) {
     let (mut pos, mut hold) = (0, None);
     let mut score = 0;
     let (mut pc, mut any_pc) = (false, false);
@@ -57,16 +62,16 @@ fn replay_any(mut board: Board<4>, q: Queue, mut state: State, best: &Best) -> (
 }
 
 /// [`replay_any`], and the path must end in a PC.
-fn replay(board: Board<4>, q: Queue, state: State, best: &Best) {
+fn replay<const H: usize>(board: Board<H>, q: Queue, state: State, best: &Best) {
     assert!(replay_any(board, q, state, best).0, "path ends in a PC");
 }
 
-fn solve(board: u64, pieces: &[Piece]) -> Option<Best> {
-    check(Board::from_bits(board), queue(pieces))
+fn solve<const H: usize>(board: u64, pieces: &[Piece]) -> Option<Best> {
+    check(Board::<H>::from_bits(board), queue(pieces))
 }
 
 /// Runs search A and search B. They must agree on the score, and both paths must replay.
-fn check(b: Board<4>, q: Queue) -> Option<Best> {
+fn check<const H: usize>(b: Board<H>, q: Queue) -> Option<Best> {
     let best = reference::best(b, q, State::default());
     let fast = memo::best(b, q, State::default());
     assert_eq!(
@@ -132,7 +137,7 @@ fn hold_rules() {
 
 #[test]
 fn tetris_pc() {
-    let best = solve(I_SLOT, &[Piece::I]).expect("I fills the slot");
+    let best = solve::<4>(I_SLOT, &[Piece::I]).expect("I fills the slot");
     // Tetris 800, PC 3000.
     assert_eq!(best.score, 3800);
     assert_eq!(best.steps.len(), 1);
@@ -140,16 +145,16 @@ fn tetris_pc() {
 
 #[test]
 fn pc_through_hold() {
-    let best = solve(I_SLOT, &[Piece::O, Piece::I]).expect("hold O, place I");
+    let best = solve::<4>(I_SLOT, &[Piece::O, Piece::I]).expect("hold O, place I");
     assert_eq!((best.score, best.steps[0].piece), (3800, Piece::I));
-    let best = solve(I_SLOT, &[Piece::I, Piece::O]).expect("held I at the front");
+    let best = solve::<4>(I_SLOT, &[Piece::I, Piece::O]).expect("held I at the front");
     assert_eq!((best.score, best.steps[0].piece), (3800, Piece::I));
 }
 
 #[test]
 fn no_pc() {
-    assert_eq!(solve(0, &[Piece::I]), None);
-    assert_eq!(solve(I_SLOT, &[Piece::O]), None);
+    assert_eq!(solve::<4>(0, &[Piece::I]), None);
+    assert_eq!(solve::<4>(I_SLOT, &[Piece::O]), None);
 }
 
 #[test]
@@ -159,7 +164,7 @@ fn mini_then_pc() {
     // ___#######
     // The T must rotate under (0,1): a mini single, 200. Then J clears 2 for a PC:
     // double 300, combo 1 adds 50, PC 3000.
-    let best = solve(0x3f8f_e7f8, &[Piece::T, Piece::J]).expect("T then J");
+    let best = solve::<4>(0x3f8f_e7f8, &[Piece::T, Piece::J]).expect("T then J");
     assert_eq!(best.score, 3550);
     assert_eq!(
         (best.steps[0].piece, best.steps[0].spin),
@@ -174,7 +179,7 @@ fn chained_pc() {
     // is needed for the second PC, so the queue has six pieces.
     let mut pieces = vec![Piece::I];
     pieces.extend([Piece::O; 5]);
-    let best = solve(I_SLOT, &pieces).expect("two PCs");
+    let best = solve::<4>(I_SLOT, &pieces).expect("two PCs");
     assert_eq!(best.score, 7100);
     assert_eq!(best.steps.len(), 6);
 }
@@ -183,7 +188,7 @@ fn chained_pc() {
 fn jigsaw_t_p4() {
     let queues = fixture::t_p4();
     // One solver for all queues: its cache must not change a result.
-    let mut warm = memo::Solver::default();
+    let mut warm = memo::Solver::<4>::default();
     let mut pcs = 0;
     for &q in &queues {
         let best = check(fixture::JIGSAW, q);
@@ -203,7 +208,20 @@ fn jigsaw_t_p4() {
 /// must not remove a path that search A finds.
 #[test]
 fn random_holes() {
-    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let pcs = count_pcs::<4>(0x2545_f491_4f6c_dd1d, 300);
+    assert!(pcs > 50 && pcs < 250, "{pcs} of 300 have a PC");
+}
+
+#[test]
+fn random_holes_six_lines() {
+    let pcs = count_pcs::<6>(0x9e37_79b9_7f4a_7c15, 300);
+    assert!(pcs > 50 && pcs < 250, "{pcs} of 300 have a PC");
+}
+
+/// Returns how many of `count` boards have a PC. Each board is checked against search A.
+fn count_pcs<const H: usize>(seed: u64, count: usize) -> usize {
+    let full = (1u64 << (10 * H)) - 1;
+    let mut seed = seed;
     let mut next = move |n: u64| {
         seed ^= seed << 13;
         seed ^= seed >> 7;
@@ -211,16 +229,16 @@ fn random_holes() {
         usize::try_from(seed % n).expect("below n")
     };
     let (mut pcs, mut total) = (0, 0);
-    while total < 300 {
-        let mut bits = FULL;
+    while total < count {
+        let mut bits = full;
         let mut pieces = Vec::new();
         for _ in 0..2 + next(3) {
             let piece = Piece::ALL[next(7)];
-            let cells = jade_core::piece::MASK[piece as usize][next(4)] << next(40);
-            let cols = (0..40).filter(|b| cells >> b & 1 == 1).map(|b| b % 10);
+            let cells = jade_core::piece::MASK[piece as usize][next(4)] << next(10 * H as u64);
+            let cols = (0..10 * H).filter(|b| cells >> b & 1 == 1).map(|b| b % 10);
             let (lo, hi) = cols.fold((9, 0), |(lo, hi), c| (c.min(lo), c.max(hi)));
             // Keep shapes on the board and without a wrap between columns 9 and 0.
-            if cells & !FULL == 0 && cells & bits == cells && hi - lo < 4 {
+            if cells & !full == 0 && cells & bits == cells && hi - lo < 4 {
                 bits &= !cells;
                 pieces.push(piece);
             }
@@ -236,10 +254,10 @@ fn random_holes() {
         }
         total += 1;
         // Full rows go to the bottom, as after any placement.
-        let board = Board::<4>::from_bits(bits).clearshift().bits();
-        pcs += usize::from(solve(board, &pieces).is_some());
+        let board = Board::<H>::from_bits(bits).clearshift().bits();
+        pcs += usize::from(solve::<H>(board, &pieces).is_some());
     }
-    assert!(pcs > 50 && pcs < 250, "{pcs} of 300 have a PC");
+    pcs
 }
 
 #[test]
@@ -247,7 +265,7 @@ fn pco_jlo_p4_sample() {
     let queues = fixture::jlo_p4();
     assert_eq!(queues.len(), 5040);
     // Search A takes about 0.1 s per queue here, so check every 252nd: 20 queues.
-    let mut warm = memo::Solver::default();
+    let mut warm = memo::Solver::<4>::default();
     for &q in queues.iter().step_by(252) {
         let best = check(fixture::PCO, q);
         let shared = warm.best(fixture::PCO, q, State::default());
@@ -255,9 +273,9 @@ fn pco_jlo_p4_sample() {
     }
 }
 
-/// Runs the partial reference and `Solver::outcome`. They must agree on the kind and the
+/// Runs the partial reference and `Solver<4>::outcome`. They must agree on the kind and the
 /// score, and the path must replay. A PC outcome scores at least the PC-only best.
-fn check_outcome(solver: &mut memo::Solver, b: Board<4>, q: Queue) {
+fn check_outcome(solver: &mut memo::Solver<4>, b: Board<4>, q: Queue) {
     let want = reference::outcome(b, q, State::default());
     let got = solver.outcome(b, q, State::default());
     let kind = |o: &Option<memo::Outcome>| match o {
@@ -282,7 +300,7 @@ fn check_outcome(solver: &mut memo::Solver, b: Board<4>, q: Queue) {
 
 #[test]
 fn partial_outcomes() {
-    let mut solver = memo::Solver::default();
+    let mut solver = memo::Solver::<4>::default();
     let t = |s: &str| {
         queue(
             &s.chars()
@@ -309,7 +327,7 @@ fn partial_random_holes() {
         seed ^= seed << 17;
         usize::try_from(seed % n).expect("below n")
     };
-    let mut solver = memo::Solver::default();
+    let mut solver = memo::Solver::<4>::default();
     let mut partials = 0;
     for _ in 0..300 {
         let mut bits = FULL;

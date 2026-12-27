@@ -61,9 +61,12 @@ pub fn score_queues<const H: usize>(
         total.saturating_sub(need)
     });
 
-    // A placement fills 4 empty cells, so a PC needs `empty / 4` pieces, from a queue of that length.
-    let empty = (Board::<H>::full().bits() & !board.bits()).count_ones() as usize;
-    let pieces_for_pc = (empty % 4 == 0).then_some(empty / 4);
+    // A placement fills 4 empty cells. The lowest PC that holds every cell needs the fewest pieces.
+    let pieces_for_pc = (1..=H).find_map(|h| {
+        let target = Board::<H>::lines(h).bits();
+        let empty = (target & !board.bits()).count_ones() as usize;
+        (board.bits() & !target == 0 && empty > 0 && empty % 4 == 0).then_some(empty / 4)
+    });
 
     let mut sum: u64 = 0;
     let (mut fails, mut pcs) = (0, 0);
@@ -122,6 +125,8 @@ fn event_labels<const H: usize>(board: Board<H>, steps: &[Step]) -> Vec<String> 
 
 #[cfg(test)]
 mod tests {
+    use jade_core::piece::Piece;
+
     use super::*;
     use crate::fixture;
 
@@ -154,6 +159,25 @@ mod tests {
     fn cutoff_above_the_rate_prunes() {
         let queues = fixture::t_p4();
         assert_eq!(jigsaw(&queues, Some(JIGSAW_RATE + 0.001)), None);
+    }
+
+    #[test]
+    fn two_line_pcs_count() {
+        use Piece::I;
+        use Piece::J;
+        use Piece::L;
+        use Piece::O;
+        let mut pieces = [O, O, I, J, L];
+        let mut queues = Vec::new();
+        for _ in 0..pieces.len() {
+            queues.push(Queue::new(&pieces).expect("five pieces"));
+            pieces.rotate_left(1);
+        }
+        // Too short for any PC.
+        queues.push(Queue::new(&pieces[..4]).expect("four pieces"));
+        let scored = score_queues(&mut Solver::<4>::default(), Board::empty(), &queues, None)
+            .expect("no cutoff");
+        assert_eq!((scored.mean.pcs, scored.mean.queues), (5, 6));
     }
 
     #[test]

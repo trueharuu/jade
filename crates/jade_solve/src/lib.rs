@@ -7,6 +7,7 @@ pub mod memo;
 pub mod oqb;
 pub mod reference;
 pub mod tiling;
+pub mod weights;
 
 use jade_core::piece::MASK;
 use jade_core::piece::PIVOT;

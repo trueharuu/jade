@@ -5,3 +5,4 @@ target
 **/mutants.out*/
 rustc-ice-*.txt
 docs/
+tree.json

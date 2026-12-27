@@ -57,7 +57,7 @@ fn row(queue: &[Piece], strict: bool) -> Result<String, jade_fumen::Error> {
         .into_iter()
         .filter(|p| !last.contains(p))
         .collect();
-    let tree = oqb::build(Board::empty(), queue, Bag::new(&rest), strict)?;
+    let tree = oqb::build(Board::<4>::empty(), queue, Bag::new(&rest), strict)?;
     let (total, cases) = oqb::cases(&tree);
 
     let mut cells = vec![queue_text(queue), oqb::json(&tree)];

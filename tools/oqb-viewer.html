@@ -248,27 +248,55 @@
     }
 
     .rv.multi {
-      flex-direction: column;
-      gap: 0;
-    }
-
-    .rvrow {
-      display: flex;
-      justify-content: center;
-      gap: 2px;
+      width: auto;
+      gap: 3px;
     }
 
     .rv.multi .b.mini {
-      zoom: 0.4;
+      zoom: .45;
     }
 
-    .rvcell {
+    .or {
+      color: var(--muted);
+      font-size: 9px;
+      line-height: 1;
+    }
+
+    .ways {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .way {
       display: flex;
       align-items: center;
       justify-content: center;
-      flex: none;
-      width: calc(var(--c) * 2);
-      height: var(--c);
+      gap: 5px;
+    }
+
+    .any {
+      color: var(--muted);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .then {
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1;
+    }
+
+    .way .rv {
+      min-width: calc(var(--c) * 2.6);
+      width: auto;
+      height: calc(var(--c) * 1.4);
+      margin: 0;
+    }
+
+    .way .rv:not(.multi) .b.mini {
+      zoom: .7;
     }
 
     .sc {
@@ -411,7 +439,8 @@
       font-size: 9px;
     }
 
-    .sv:not(.open) .seq {
+    .sv:not(.open) .seq,
+    .br .seq {
       display: flex;
     }
 
@@ -479,15 +508,22 @@
     const decode = TF.decoder.decode;
 
     // ---------- Tree input ----------
-    // Input is the JSON from `jade oqb -o`. Kinds: branch, pc, terminal.
+    // Input is the JSON from `jade oqb -o`, with or without `--compact`. Kinds: branch, pc, terminal.
+    // A compact node has `reveals` and `orders` in place of `pieces`.
     // Node t: 0 branch, 1 pc, 2 terminal. A pc node has one unglued page and its labels.
     function toNode(j, counter) {
       counter.count += 1;
-      const n = { t: 0, r: j.pieces, value: j.value, k: [] };
-      if (j.kind === 'branch') { n.move = j.move; n.k = j.children.map(c => toNode(c, counter)); }
-      else if (j.kind === 'pc') { n.t = 1; n.score = j.score; n.fumen = j.fumen; }
+      const n = { t: 0, r: j.pieces, ways: j.reveals, orders: j.orders, value: j.value, k: [] };
+      if (j.kind === 'branch') { n.move = j.move; n.k = j.children.map(c => toNode(c, counter)); setChances(n.k); }
+      else if (j.kind === 'pc') { n.t = 1; n.score = j.score ?? j.value; n.fumen = j.fumen; }
       else n.t = 2;
       return n;
+    }
+
+    // Reveal orders of siblings have equal chances.
+    function setChances(kids) {
+      const total = kids.reduce((s, k) => s + k.orders, 0);
+      if (kids.length > 1 && total) for (const k of kids) k.chance = k.orders / total;
     }
 
     // ---------- Board rendering ----------
@@ -530,25 +566,33 @@
     })();
 
     // ---------- Cards ----------
-    // One fixed-size slot for any reveal set. Several pieces share the slot in a small grid.
-    // Rows of three, each centred. An incomplete last row stays centred.
-    const revealHTML = pieces => {
-      if (pieces.length === 1) return `<div class="rv">${pieceHTML(pieces[0])}</div>`;
-      const rows = [];
-      for (let i = 0; i < pieces.length; i += 3) rows.push(pieces.slice(i, i + 3));
-      return `<div class="rv multi">${rows.map(row => `<div class="rvrow">${row.map(p => `<span class="rvcell">${pieceHTML(p)}</span>`).join("")}</div>`).join("")}</div>`;
+    // Pieces of one slot share a line. A slash means "or".
+    const revealHTML = pieces => pieces.length === 1
+      ? `<div class="rv">${pieceHTML(pieces[0])}</div>`
+      : `<div class="rv multi">${pieces.map(pieceHTML).join('<span class="or">/</span>')}</div>`;
+    // One row for each way to reach the node, one slot for each reveal. A dot marks a reveal that
+    // does not affect the choice.
+    const waysHTML = ways => `<div class="ways">${ways.map(way => {
+      return `<div class="way">${way.map(slot => slot.length ? revealHTML(slot) : '<span class="any" title="any piece">·</span>').join('<span class="then">→</span>')}</div>`;
+    }).join('')}</div>`;
+    const seqHTML = page => {
+      const labels = page.comment ? page.comment.split(',') : [];
+      const seq = labels.filter(e => e !== '0').map(e => `<span class="${evClass(e)}">${e}</span>`).join('');
+      return seq ? `<div class="seq">${seq}</div>` : '';
     };
     const evClass = e => e === '0' ? 'z' : '';
     function cardHTML(n) {
-      const rv = n.r.length ? revealHTML(n.r) : "";
-      if (n.t === 2) return `${rv}<div class="x" title="no PC">✕</div>`;
+      const rv = n.ways ? (n.ways.length ? waysHTML(n.ways) : '') : n.r.length ? revealHTML(n.r) : '';
+      const chance = n.chance ? ` · ${(n.chance * 100).toFixed(1)}%` : '';
+      if (n.t === 2) return `${rv}<div class="x" title="no PC">✕</div>${chance ? `<div class="sc"><small>${chance.slice(3)}</small></div>` : ''}`;
       if (n.t === 0) {
         const pill = n.k.length ? `<span class="pill">${n.k.length}</span>` : '';
         try {
-          const board = filled(decode(n.move)[0]);
+          const page = decode(n.move)[0];
+          const board = filled(page);
           const rows = Math.max(MIN_ROWS, height(board));
           return `${rv}<figure class="unglued">${boardHTML(board, rows)}</figure>` +
-            `<div class="sc"><b>${fmt(n.value)}</b><small>expected</small></div>${pill}`;
+            `${n.ways ? seqHTML(page) : ''}<div class="sc"><b>${fmt(n.value)}</b><small>expected${chance}</small></div>${pill}`;
         } catch (err) {
           return `${rv}<div class="err">Cannot decode fumen</div>`;
         }
@@ -557,11 +601,8 @@
         const page = decode(n.fumen)[0];
         const board = filled(page);
         const rows = Math.max(MIN_ROWS, height(board));
-        const labels = page.comment ? page.comment.split(',') : [];
-        const seq = labels.filter(e => e !== '0').map(e => `<span class="${evClass(e)}">${e}</span>`).join('');
-        const seqHTML = seq ? `<div class="seq">${seq}</div>` : '';
         return `${rv}<div class="row"><figure class="unglued">${boardHTML(board, rows)}</figure></div>` +
-          `${seqHTML}<div class="sc"><b>${fmt(n.score)}</b><small>score</small></div>`;
+          `${seqHTML(page)}<div class="sc"><b>${fmt(n.score)}</b><small>score${chance}</small></div>`;
       } catch (err) {
         return `${rv}<div class="err">Cannot decode fumen</div>`;
       }

@@ -73,6 +73,9 @@ enum Command {
         /// Stop when only enough pieces to fill the field are known.
         #[arg(long)]
         strict: bool,
+        /// Merge nodes that take the same action. See `docs/oqb-compact.md`.
+        #[arg(long)]
+        compact: bool,
     },
     /// The scoring events of each OQB leaf, grouped by event list. Same arguments as `oqb`.
     Leaves {
@@ -419,11 +422,16 @@ fn main() {
             bag,
             out,
             strict,
+            compact,
         } => {
             let Some(tree) = oqb_tree(lines, &known, field.as_ref(), bag, strict) else {
                 return;
             };
-            let json = oqb::json(&tree);
+            let json = if compact {
+                oqb::Compact::from(&tree).json()
+            } else {
+                oqb::json(&tree)
+            };
             match out {
                 Some(path) => {
                     if let Err(e) = std::fs::write(&path, json) {

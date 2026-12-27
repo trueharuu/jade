@@ -1,6 +1,7 @@
 //! The OQB tree. A leaf has `total` pieces between the setup and the queue.
 //! See `docs/oqb-tree.md`.
 
+mod compact;
 mod graph;
 
 use std::collections::BTreeMap;
@@ -17,6 +18,8 @@ use jade_score::Event;
 use jade_score::State;
 use rayon::prelude::*;
 
+pub use self::compact::Action;
+pub use self::compact::Compact;
 use self::graph::Graph;
 use self::graph::Shared;
 use crate::Best;
@@ -46,7 +49,7 @@ const GRAPH_PREFIX: usize = 3;
 
 /// The pieces the next reveal can be. Drawing the last piece refills the bag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Bag(u8);
+pub struct Bag(pub(crate) u8);
 
 impl Bag {
     pub const FULL: Self = Self(0x7f);
@@ -64,7 +67,7 @@ impl Bag {
         if rest.0 == 0 { Self::FULL } else { rest }
     }
 
-    fn pieces(self) -> impl Iterator<Item = Piece> {
+    pub(crate) fn pieces(self) -> impl Iterator<Item = Piece> {
         Piece::ALL
             .into_iter()
             .filter(move |&p| self.0 >> p as u8 & 1 == 1)
@@ -82,6 +85,10 @@ impl Pieces {
             .filter(move |&p| self.0 >> p as u8 & 1 == 1)
     }
 
+    fn has(self, piece: Piece) -> bool {
+        self.0 >> piece as u8 & 1 == 1
+    }
+
     fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
@@ -95,10 +102,12 @@ impl From<Option<Piece>> for Pieces {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
-    /// The best PC path from the node. `fumen` is the unglued board. Its comment lists the labels.
+    /// The best PC path from the node. `glued` has one page for each step. `fumen` is the unglued
+    /// board. Its comment lists the labels.
     /// `setup` holds the branch events above the path. `events` holds the labels of the path.
     Pc {
         best: Best,
+        glued: Fumen,
         fumen: String,
         setup: Vec<String>,
         events: Vec<String>,
@@ -287,6 +296,7 @@ impl<const H: usize> Candidate<H> {
                 one.pages[0].comment = Some(format!("{prefix}{}", labels.join(",")));
                 Kind::Pc {
                     best,
+                    glued,
                     fumen: one.encode()?,
                     setup: setup_events,
                     events: labels,
@@ -569,6 +579,7 @@ pub fn cases(node: &Node) -> (usize, Vec<Case>) {
                 fumen,
                 setup,
                 events,
+                ..
             } => (
                 Some((setup.as_slice(), events.as_slice())),
                 best.score,
